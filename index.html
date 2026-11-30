@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Análise de Crédito - BR22</title>
+<meta name="robots" content="noindex, nofollow" />
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f6f8;
+    --card-bg: #ffffff;
+    --text: #1a1a1a;
+    --text-muted: #6b7280;
+    --border: #e2e4e8;
+    --accent: #d2004b;
+    --accent-dark: #a30039;
+    --warn-bg: #fff4e5;
+    --warn-border: #ffb84d;
+    --ok-bg: #e7f6ec;
+    --ok-text: #1a7f37;
+    --bad-bg: #fdecec;
+    --bad-text: #c42b2b;
+    --pending-bg: #fff8e1;
+    --pending-text: #946200;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15161a;
+      --card-bg: #1f2024;
+      --text: #ececec;
+      --text-muted: #9ca0a8;
+      --border: #333539;
+      --warn-bg: #3a2c12;
+      --warn-border: #a66a1f;
+      --ok-bg: #11351f;
+      --ok-text: #4ddb7d;
+      --bad-bg: #3a1515;
+      --bad-text: #ff8080;
+      --pending-bg: #3a2f0f;
+      --pending-text: #ffcf66;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+  }
+  .wrap {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 16px;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  h1 {
+    font-size: clamp(18px, 4vw, 24px);
+    margin: 0;
+  }
+  .subtitle {
+    color: var(--text-muted);
+    font-size: 13px;
+    margin-top: 4px;
+  }
+  .card {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+    margin-bottom: 16px;
+  }
+  button {
+    font-family: inherit;
+    font-size: 14px;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 16px;
+    cursor: pointer;
+    min-height: 36px;
+  }
+  .btn-primary {
+    background: var(--accent);
+    color: #fff;
+  }
+  .btn-primary:hover { background: var(--accent-dark); }
+  .btn-secondary {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+  }
+  .btn-approve {
+    background: var(--ok-bg);
+    color: var(--ok-text);
+    border: 1px solid var(--ok-text);
+  }
+  .btn-reject {
+    background: var(--bad-bg);
+    color: var(--bad-text);
+    border: 1px solid var(--bad-text);
+  }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  input[type="password"], input[type="text"] {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px;
+  }
+  label { font-size: 13px; color: var(--text-muted); display: block; margin-bottom: 6px; }
+  #gate { max-width: 420px; margin: 60px auto; }
+  .gate-field { margin-bottom: 14px; }
+  .hidden { display: none !important; }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+  .status-pill {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .pill-pending { background: var(--pending-bg); color: var(--pending-text); }
+  .pill-approved { background: var(--ok-bg); color: var(--ok-text); }
+  .pill-rejected { background: var(--bad-bg); color: var(--bad-text); }
+  .pill-other { background: var(--border); color: var(--text-muted); }
+  table { width: 100%; border-collapse: collapse; }
+  .driver-list { display: flex; flex-direction: column; gap: 10px; }
+  .driver-row {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  @media (min-width: 640px) {
+    .driver-row {
+      grid-template-columns: 2fr 1.3fr 1.3fr 1fr auto;
+      align-items: center;
+    }
+  }
+  .driver-row.priority {
+    border-color: var(--warn-border);
+    background: var(--warn-bg);
+  }
+  .field-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.03em; }
+  .field-value { font-size: 14px; word-break: break-word; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .meta-row { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+  #toast {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--text);
+    color: var(--bg);
+    padding: 10px 18px;
+    border-radius: 8px;
+    font-size: 13px;
+    z-index: 999;
+    max-width: 90vw;
+  }
+  .empty-state { text-align: center; color: var(--text-muted); padding: 40px 20px; }
+  .spinner {
+    border: 3px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    width: 22px;
+    height: 22px;
+    animation: spin 0.8s linear infinite;
+    margin: 0 auto;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .user-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+  .config-warning {
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-border);
+    border-radius: 10px;
+    padding: 14px;
+    font-size: 13px;
+    margin-bottom: 16px;
+  }
+  code {
+    background: var(--border);
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 12px;
+  }
+</style>
+</head>
+<body>
+
+<div id="gate" class="wrap">
+  <div class="card">
+    <h1>Análise de Crédito — BR22</h1>
+    <p class="subtitle">Acesso restrito ao time autorizado.</p>
+    <div class="gate-field">
+      <label for="passwordInput">Senha de acesso</label>
+      <input type="password" id="passwordInput" autocomplete="off" />
+    </div>
+    <button class="btn-primary" id="passwordSubmit" style="width:100%;">Entrar</button>
+    <p id="gateError" class="hidden" style="color:var(--bad-text); font-size:13px; margin-top:10px;"></p>
+  </div>
+</div>
+
+<div id="app" class="wrap hidden">
+  <header>
+    <div>
+      <h1>Análise de Crédito — BR22</h1>
+      <div class="subtitle">Aba "Analise Infobip - BR22" · atualizado automaticamente ao salvar</div>
+    </div>
+    <div class="user-bar">
+      <span id="userEmail"></span>
+      <button class="btn-secondary" id="signOutBtn">Sair</button>
+    </div>
+  </header>
+
+  <div id="configWarning" class="config-warning hidden"></div>
+
+  <div class="card">
+    <div class="toolbar">
+      <div>
+        <strong id="pendingCount">0</strong> aguardando análise ·
+        <span id="totalCount">0</span> no total
+      </div>
+      <div class="actions">
+        <button class="btn-secondary" id="refreshBtn">Atualizar</button>
+      </div>
+    </div>
+    <div id="listContainer">
+      <div class="spinner"></div>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="hidden"></div>
+
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script>
+(function () {
+  "use strict";
+
+  // ======== CONFIGURAÇÃO (preencher antes de publicar) ========
+  var CONFIG = {
+    CLIENT_ID: "SEU_CLIENT_ID.apps.googleusercontent.com",
+    SPREADSHEET_ID: "1MXzhU80Za5SUaok_GCvqY8G2c-H9SH3IqW36m9cscpQ",
+    SHEET_NAME: "Analise Infobip - BR22",
+    ACCESS_PASSWORD: "wXiYkwDKMwmGQC",
+    // Status usados para destacar "enviado para análise" vs decisão já tomada
+    STATUS_PENDING_VALUES: ["Enviado para análise", "Enviado para analise", "Em análise", "Em analise"],
+    STATUS_APPROVED: "Aprovado",
+    STATUS_REJECTED: "Reprovado"
+  };
+  // ================================================================
+
+  var SCOPES = "https://www.googleapis.com/auth/spreadsheets";
+  var RANGE_READ = "'" + CONFIG.SHEET_NAME + "'!A1:H1000";
+
+  var state = {
+    accessToken: null,
+    tokenClient: null,
+    rows: [],       // dados já carregados (sem cabeçalho), cada item: {rowIndex, dataEnvio, nome, telefone, cpf, cpfAjustado, bdResponsavel, status, agendamento}
+    headerCols: 8
+  };
+
+  var els = {
+    gate: document.getElementById("gate"),
+    app: document.getElementById("app"),
+    passwordInput: document.getElementById("passwordInput"),
+    passwordSubmit: document.getElementById("passwordSubmit"),
+    gateError: document.getElementById("gateError"),
+    userEmail: document.getElementById("userEmail"),
+    signOutBtn: document.getElementById("signOutBtn"),
+    listContainer: document.getElementById("listContainer"),
+    pendingCount: document.getElementById("pendingCount"),
+    totalCount: document.getElementById("totalCount"),
+    refreshBtn: document.getElementById("refreshBtn"),
+    toast: document.getElementById("toast"),
+    configWarning: document.getElementById("configWarning")
+  };
+
+  function showToast(msg, isError) {
+    els.toast.textContent = msg;
+    els.toast.style.background = isError ? "var(--bad-text)" : "var(--text)";
+    els.toast.classList.remove("hidden");
+    setTimeout(function () { els.toast.classList.add("hidden"); }, 3500);
+  }
+
+  function checkConfig() {
+    var problems = [];
+    if (CONFIG.CLIENT_ID.indexOf("SEU_CLIENT_ID") !== -1) problems.push("CLIENT_ID do Google OAuth não foi configurado.");
+    if (CONFIG.ACCESS_PASSWORD === "TROQUE_ESTA_SENHA") problems.push("Senha de acesso ainda é o valor padrão — troque antes de publicar.");
+    if (problems.length) {
+      els.configWarning.classList.remove("hidden");
+      els.configWarning.innerHTML = "<strong>Configuração incompleta:</strong><br>" + problems.join("<br>");
+    }
+    return problems.length === 0;
+  }
+
+  // ---------- Senha de acesso ----------
+  function initGate() {
+    els.passwordSubmit.addEventListener("click", trySubmitPassword);
+    els.passwordInput.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") trySubmitPassword();
+    });
+  }
+
+  function trySubmitPassword() {
+    var val = els.passwordInput.value;
+    if (val === CONFIG.ACCESS_PASSWORD) {
+      els.gate.classList.add("hidden");
+      els.app.classList.remove("hidden");
+      checkConfig();
+      initGoogleAuth();
+    } else {
+      els.gateError.textContent = "Senha incorreta.";
+      els.gateError.classList.remove("hidden");
+    }
+  }
+
+  // ---------- Google OAuth (Identity Services, implicit token) ----------
+  function initGoogleAuth() {
+    if (typeof google === "undefined" || !google.accounts) {
+      showToast("Não foi possível carregar o login do Google. Verifique sua conexão.", true);
+      return;
+    }
+    state.tokenClient = google.accounts.oauth2.initTokenClient({
+      client_id: CONFIG.CLIENT_ID,
+      scope: SCOPES,
+      callback: function (resp) {
+        if (resp && resp.access_token) {
+          state.accessToken = resp.access_token;
+          onSignedIn();
+        } else {
+          showToast("Falha ao autenticar com o Google.", true);
+        }
+      }
+    });
+    state.tokenClient.requestAccessToken();
+  }
+
+  function onSignedIn() {
+    els.userEmail.textContent = "Conectado ao Google";
+    fetchUserInfo();
+    loadData();
+  }
+
+  function fetchUserInfo() {
+    fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+      headers: { Authorization: "Bearer " + state.accessToken }
+    }).then(function (r) { return r.json(); })
+      .then(function (info) {
+        if (info && info.email) els.userEmail.textContent = info.email;
+      }).catch(function () {});
+  }
+
+  els.signOutBtn.addEventListener("click", function () {
+    if (state.accessToken && google.accounts.oauth2.revoke) {
+      google.accounts.oauth2.revoke(state.accessToken, function () {});
+    }
+    state.accessToken = null;
+    els.app.classList.add("hidden");
+    els.gate.classList.remove("hidden");
+    els.passwordInput.value = "";
+  });
+
+  // ---------- Google Sheets API ----------
+  function sheetsGet(range) {
+    var url = "https://sheets.googleapis.com/v4/spreadsheets/" + CONFIG.SPREADSHEET_ID +
+      "/values/" + encodeURIComponent(range);
+    return fetch(url, { headers: { Authorization: "Bearer " + state.accessToken } })
+      .then(handleApiResponse);
+  }
+
+  function sheetsUpdateRow(rowNumber, values) {
+    var range = "'" + CONFIG.SHEET_NAME + "'!A" + rowNumber + ":H" + rowNumber;
+    var url = "https://sheets.googleapis.com/v4/spreadsheets/" + CONFIG.SPREADSHEET_ID +
+      "/values/" + encodeURIComponent(range) + "?valueInputOption=USER_ENTERED";
+    return fetch(url, {
+      method: "PUT",
+      headers: {
+        Authorization: "Bearer " + state.accessToken,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ range: range, majorDimension: "ROWS", values: [values] })
+    }).then(handleApiResponse);
+  }
+
+  function handleApiResponse(resp) {
+    if (resp.status === 401) {
+      throw new Error("Sessão expirada. Faça login novamente.");
+    }
+    if (!resp.ok) {
+      return resp.json().catch(function () { return {}; }).then(function (body) {
+        var msg = (body && body.error && body.error.message) || ("Erro HTTP " + resp.status);
+        throw new Error(msg);
+      });
+    }
+    return resp.json();
+  }
+
+  // ---------- Carregar e renderizar dados ----------
+  function loadData() {
+    els.listContainer.innerHTML = '<div class="spinner"></div>';
+    sheetsGet(RANGE_READ)
+      .then(function (data) {
+        var values = data.values || [];
+        var header = values[0] || [];
+        var body = values.slice(1);
+        state.rows = body.map(function (r, idx) {
+          return {
+            rowNumber: idx + 2, // +1 cabeçalho, +1 índice->linha
+            dataEnvio: r[0] || "",
+            nome: r[1] || "",
+            telefone: r[2] || "",
+            cpf: r[3] || "",
+            cpfAjustado: r[4] || "",
+            bdResponsavel: r[5] || "",
+            status: r[6] || "",
+            agendamento: r[7] || ""
+          };
+        }).filter(function (row) {
+          return row.nome.trim() !== "";
+        });
+        renderList();
+      })
+      .catch(function (err) {
+        els.listContainer.innerHTML = '<div class="empty-state">Erro ao carregar dados: ' + escapeHtml(err.message) + '</div>';
+        showToast(err.message, true);
+      });
+  }
+
+  function isPending(status) {
+    var s = (status || "").trim().toLowerCase();
+    return CONFIG.STATUS_PENDING_VALUES.some(function (v) { return v.toLowerCase() === s; });
+  }
+
+  function parseDateForSort(str) {
+    if (!str) return Infinity; // sem data vai para o fim
+    var t = Date.parse(str);
+    if (!isNaN(t)) return t;
+    // tenta formato dd/mm/yyyy hh:mm:ss
+    var m = str.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+    if (m) {
+      return new Date(m[3], m[2] - 1, m[1], m[4] || 0, m[5] || 0, m[6] || 0).getTime();
+    }
+    return Infinity;
+  }
+
+  function renderList() {
+    var pending = state.rows.filter(function (r) { return isPending(r.status); });
+    var others = state.rows.filter(function (r) { return !isPending(r.status); });
+
+    pending.sort(function (a, b) { return parseDateForSort(a.dataEnvio) - parseDateForSort(b.dataEnvio); });
+    others.sort(function (a, b) { return parseDateForSort(b.dataEnvio) - parseDateForSort(a.dataEnvio); });
+
+    els.pendingCount.textContent = pending.length;
+    els.totalCount.textContent = state.rows.length;
+
+    if (!state.rows.length) {
+      els.listContainer.innerHTML = '<div class="empty-state">Nenhum motorista encontrado na planilha.</div>';
+      return;
+    }
+
+    var ordered = pending.concat(others);
+    els.listContainer.innerHTML = "";
+    var list = document.createElement("div");
+    list.className = "driver-list";
+    ordered.forEach(function (row) {
+      list.appendChild(buildRow(row, isPending(row.status)));
+    });
+    els.listContainer.appendChild(list);
+  }
+
+  function statusPillClass(status) {
+    var s = (status || "").trim().toLowerCase();
+    if (s === CONFIG.STATUS_APPROVED.toLowerCase()) return "pill-approved";
+    if (s === CONFIG.STATUS_REJECTED.toLowerCase()) return "pill-rejected";
+    if (isPending(status)) return "pill-pending";
+    return "pill-other";
+  }
+
+  function buildRow(row, priority) {
+    var div = document.createElement("div");
+    div.className = "driver-row" + (priority ? " priority" : "");
+
+    var info = document.createElement("div");
+    info.innerHTML =
+      '<div class="field-value"><strong>' + escapeHtml(row.nome) + "</strong></div>" +
+      '<div class="meta-row">Enviado em: ' + escapeHtml(row.dataEnvio || "—") + "</div>";
+
+    var tel = document.createElement("div");
+    tel.innerHTML = '<div class="field-label">Telefone</div><div class="field-value">' + escapeHtml(row.telefone || "—") + "</div>";
+
+    var cpf = document.createElement("div");
+    cpf.innerHTML = '<div class="field-label">CPF</div><div class="field-value">' + escapeHtml(row.cpf || "—") + "</div>";
+
+    var status = document.createElement("div");
+    var pill = document.createElement("span");
+    pill.className = "status-pill " + statusPillClass(row.status);
+    pill.textContent = row.status || "—";
+    status.appendChild(pill);
+
+    var actions = document.createElement("div");
+    actions.className = "actions";
+    var approveBtn = document.createElement("button");
+    approveBtn.className = "btn-approve";
+    approveBtn.textContent = "Aprovar";
+    approveBtn.addEventListener("click", function () { updateStatus(row, CONFIG.STATUS_APPROVED, approveBtn, rejectBtn); });
+
+    var rejectBtn = document.createElement("button");
+    rejectBtn.className = "btn-reject";
+    rejectBtn.textContent = "Reprovar";
+    rejectBtn.addEventListener("click", function () { updateStatus(row, CONFIG.STATUS_REJECTED, approveBtn, rejectBtn); });
+
+    actions.appendChild(approveBtn);
+    actions.appendChild(rejectBtn);
+
+    div.appendChild(info);
+    div.appendChild(tel);
+    div.appendChild(cpf);
+    div.appendChild(status);
+    div.appendChild(actions);
+    return div;
+  }
+
+  function updateStatus(row, newStatus, approveBtn, rejectBtn) {
+    approveBtn.disabled = true;
+    rejectBtn.disabled = true;
+    var values = [row.dataEnvio, row.nome, row.telefone, row.cpf, row.cpfAjustado, row.bdResponsavel, newStatus, row.agendamento];
+    sheetsUpdateRow(row.rowNumber, values)
+      .then(function () {
+        row.status = newStatus;
+        showToast(row.nome + " marcado como " + newStatus + ".");
+        renderList();
+      })
+      .catch(function (err) {
+        showToast("Erro ao salvar: " + err.message, true);
+        approveBtn.disabled = false;
+        rejectBtn.disabled = false;
+      });
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#039;");
+  }
+
+  els.refreshBtn.addEventListener("click", loadData);
+
+  initGate();
+})();
+</script>
+</body>
+</html>
