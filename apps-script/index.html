@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<base target="_top">
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f6f8;
+    --card-bg: #ffffff;
+    --text: #1a1a1a;
+    --text-muted: #6b7280;
+    --border: #e2e4e8;
+    --accent: #d2004b;
+    --accent-dark: #a30039;
+    --warn-bg: #fff4e5;
+    --warn-border: #ffb84d;
+    --ok-bg: #e7f6ec;
+    --ok-text: #1a7f37;
+    --bad-bg: #fdecec;
+    --bad-text: #c42b2b;
+    --pending-bg: #fff8e1;
+    --pending-text: #946200;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15161a;
+      --card-bg: #1f2024;
+      --text: #ececec;
+      --text-muted: #9ca0a8;
+      --border: #333539;
+      --warn-bg: #3a2c12;
+      --warn-border: #a66a1f;
+      --ok-bg: #11351f;
+      --ok-text: #4ddb7d;
+      --bad-bg: #3a1515;
+      --bad-text: #ff8080;
+      --pending-bg: #3a2f0f;
+      --pending-text: #ffcf66;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+  }
+  .wrap {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 16px;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  h1 {
+    font-size: clamp(18px, 4vw, 24px);
+    margin: 0;
+  }
+  .subtitle {
+    color: var(--text-muted);
+    font-size: 13px;
+    margin-top: 4px;
+  }
+  .card {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+    margin-bottom: 16px;
+  }
+  button {
+    font-family: inherit;
+    font-size: 14px;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 16px;
+    cursor: pointer;
+    min-height: 36px;
+  }
+  .btn-primary {
+    background: var(--accent);
+    color: #fff;
+  }
+  .btn-primary:hover { background: var(--accent-dark); }
+  .btn-secondary {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+  }
+  .btn-approve {
+    background: var(--ok-bg);
+    color: var(--ok-text);
+    border: 1px solid var(--ok-text);
+  }
+  .btn-reject {
+    background: var(--bad-bg);
+    color: var(--bad-text);
+    border: 1px solid var(--bad-text);
+  }
+  .btn-danger {
+    background: var(--bad-bg);
+    color: var(--bad-text);
+    border: 1px solid var(--bad-text);
+  }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  input[type="text"], input[type="email"], select {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px;
+  }
+  label { font-size: 13px; color: var(--text-muted); display: block; margin-bottom: 6px; }
+  .hidden { display: none !important; }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+  .tabs {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+  }
+  .tab-btn {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+  }
+  .tab-btn.active {
+    background: var(--accent);
+    color: #fff;
+    border-color: var(--accent);
+  }
+  .status-pill {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .pill-pending { background: var(--pending-bg); color: var(--pending-text); }
+  .pill-approved { background: var(--ok-bg); color: var(--ok-text); }
+  .pill-rejected { background: var(--bad-bg); color: var(--bad-text); }
+  .pill-other { background: var(--border); color: var(--text-muted); }
+  .driver-list, .user-list { display: flex; flex-direction: column; gap: 10px; }
+  .driver-row {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  @media (min-width: 640px) {
+    .driver-row {
+      grid-template-columns: 2fr 1.3fr 1.3fr 1fr auto;
+      align-items: center;
+    }
+    .user-row {
+      grid-template-columns: 2fr 1fr 1fr auto;
+      align-items: center;
+    }
+  }
+  .driver-row.priority {
+    border-color: var(--warn-border);
+    background: var(--warn-bg);
+  }
+  .user-row {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 10px;
+    align-items: center;
+  }
+  .field-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.03em; }
+  .field-value { font-size: 14px; word-break: break-word; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .meta-row { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+  .form-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  @media (min-width: 640px) {
+    .form-grid { grid-template-columns: 2fr 1fr 1fr auto; align-items: end; }
+  }
+  #toast {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--text);
+    color: var(--bg);
+    padding: 10px 18px;
+    border-radius: 8px;
+    font-size: 13px;
+    z-index: 999;
+    max-width: 90vw;
+  }
+  .empty-state { text-align: center; color: var(--text-muted); padding: 40px 20px; }
+  .spinner {
+    border: 3px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    width: 22px;
+    height: 22px;
+    animation: spin 0.8s linear infinite;
+    margin: 0 auto;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .user-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+  .profile-pill {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background: var(--border);
+    color: var(--text);
+  }
+  .config-warning {
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-border);
+    border-radius: 10px;
+    padding: 14px;
+    font-size: 13px;
+    margin-bottom: 16px;
+  }
+  code {
+    background: var(--border);
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 12px;
+  }
+</style>
+</head>
+<body>
+
+<div id="loading" class="wrap">
+  <div class="card" style="max-width:420px; margin:60px auto; text-align:center;">
+    <div class="spinner"></div>
+    <p class="subtitle" style="margin-top:12px;">Identificando seu acesso…</p>
+    <p id="loadingError" class="hidden" style="color:var(--bad-text); font-size:13px; margin-top:10px;"></p>
+  </div>
+</div>
+
+<div id="app" class="wrap hidden">
+  <header>
+    <div>
+      <h1>Análise de Crédito — Locadoras</h1>
+      <div class="subtitle">Nexovia, Seteloc e BR22</div>
+    </div>
+    <div class="user-bar">
+      <span id="userEmail"></span>
+      <span id="userProfile" class="profile-pill"></span>
+    </div>
+  </header>
+
+  <div class="tabs">
+    <button class="tab-btn active" id="tabAnalisesBtn">Análises</button>
+    <button class="tab-btn hidden" id="tabUsuariosBtn">Gestão de usuários</button>
+  </div>
+
+  <div id="panelAnalises" class="card">
+    <div class="toolbar">
+      <div>
+        <strong id="pendingCount">0</strong> aguardando análise ·
+        <span id="totalCount">0</span> no total
+      </div>
+      <div class="actions">
+        <button class="btn-secondary" id="refreshBtn">Atualizar</button>
+      </div>
+    </div>
+    <div id="listContainer">
+      <div class="spinner"></div>
+    </div>
+  </div>
+
+  <div id="panelUsuarios" class="card hidden">
+    <h2 style="margin-top:0;">Gestão de usuários</h2>
+    <p class="subtitle">Somente administradores podem acessar esta tela.</p>
+    <div class="form-grid">
+      <div>
+        <label for="newUserEmail">Email</label>
+        <input type="email" id="newUserEmail" placeholder="nome@empresa.com.br" />
+      </div>
+      <div>
+        <label for="newUserPerfil">Perfil</label>
+        <select id="newUserPerfil">
+          <option value="administrador">administrador</option>
+          <option value="locadora">locadora</option>
+          <option value="consultor99">consultor99</option>
+        </select>
+      </div>
+      <div id="newUserLocadoraWrap">
+        <label for="newUserLocadora">Locadora</label>
+        <select id="newUserLocadora">
+          <option value="Nexovia">Nexovia</option>
+          <option value="Seteloc">Seteloc</option>
+          <option value="BR22">BR22</option>
+        </select>
+      </div>
+      <div>
+        <button class="btn-primary" id="saveUserBtn" style="width:100%;">Salvar</button>
+      </div>
+    </div>
+    <div id="usersListContainer">
+      <div class="spinner"></div>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="hidden"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  var STATUS_APPROVED = "Aprovado";
+  var STATUS_REJECTED = "Reprovado";
+
+  var state = {
+    usuario: null,
+    items: [],
+    usuarios: []
+  };
+
+  var els = {
+    loading: document.getElementById("loading"),
+    loadingError: document.getElementById("loadingError"),
+    app: document.getElementById("app"),
+    userEmail: document.getElementById("userEmail"),
+    userProfile: document.getElementById("userProfile"),
+    tabAnalisesBtn: document.getElementById("tabAnalisesBtn"),
+    tabUsuariosBtn: document.getElementById("tabUsuariosBtn"),
+    panelAnalises: document.getElementById("panelAnalises"),
+    panelUsuarios: document.getElementById("panelUsuarios"),
+    listContainer: document.getElementById("listContainer"),
+    pendingCount: document.getElementById("pendingCount"),
+    totalCount: document.getElementById("totalCount"),
+    refreshBtn: document.getElementById("refreshBtn"),
+    toast: document.getElementById("toast"),
+    newUserEmail: document.getElementById("newUserEmail"),
+    newUserPerfil: document.getElementById("newUserPerfil"),
+    newUserLocadora: document.getElementById("newUserLocadora"),
+    newUserLocadoraWrap: document.getElementById("newUserLocadoraWrap"),
+    saveUserBtn: document.getElementById("saveUserBtn"),
+    usersListContainer: document.getElementById("usersListContainer")
+  };
+
+  function showToast(msg, isError) {
+    els.toast.textContent = msg;
+    els.toast.style.background = isError ? "var(--bad-text)" : "var(--text)";
+    els.toast.classList.remove("hidden");
+    setTimeout(function () { els.toast.classList.add("hidden"); }, 3500);
+  }
+
+  /** Promisifica google.script.run para usar .then/.catch como um fetch normal. */
+  function runServer(fnName) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    return new Promise(function (resolve, reject) {
+      var runner = google.script.run
+        .withSuccessHandler(function (data) {
+          if (data && data.error) reject(new Error(data.error));
+          else resolve(data);
+        })
+        .withFailureHandler(function (err) {
+          reject(new Error(err && err.message ? err.message : String(err)));
+        });
+      runner[fnName].apply(runner, args);
+    });
+  }
+
+  // ---------- Carregamento inicial ----------
+  runServer("apiListarAnalises")
+    .then(function (data) {
+      state.usuario = data.usuario;
+      state.items = data.items || [];
+      els.loading.classList.add("hidden");
+      els.app.classList.remove("hidden");
+      els.userEmail.textContent = state.usuario.email;
+      els.userProfile.textContent = state.usuario.perfil + (state.usuario.locadora ? " · " + state.usuario.locadora : "");
+      els.tabUsuariosBtn.classList.toggle("hidden", state.usuario.perfil !== "administrador");
+      renderList();
+    })
+    .catch(function (err) {
+      els.loadingError.textContent = err.message;
+      els.loadingError.classList.remove("hidden");
+    });
+
+  // ---------- Abas ----------
+  els.tabAnalisesBtn.addEventListener("click", function () { showTab("analises"); });
+  els.tabUsuariosBtn.addEventListener("click", function () { showTab("usuarios"); });
+
+  function showTab(tab) {
+    els.tabAnalisesBtn.classList.toggle("active", tab === "analises");
+    els.tabUsuariosBtn.classList.toggle("active", tab === "usuarios");
+    els.panelAnalises.classList.toggle("hidden", tab !== "analises");
+    els.panelUsuarios.classList.toggle("hidden", tab !== "usuarios");
+    if (tab === "usuarios") loadUsuarios();
+  }
+
+  // ---------- Análises ----------
+  function loadData() {
+    els.listContainer.innerHTML = '<div class="spinner"></div>';
+    runServer("apiListarAnalises")
+      .then(function (data) {
+        state.items = data.items || [];
+        renderList();
+      })
+      .catch(function (err) {
+        els.listContainer.innerHTML = '<div class="empty-state">Erro ao carregar dados: ' + escapeHtml(err.message) + '</div>';
+        showToast(err.message, true);
+      });
+  }
+
+  function isPending(item) {
+    return !item.credito || !String(item.credito).trim();
+  }
+
+  function parseDateForSort(str) {
+    if (!str) return Infinity;
+    var t = Date.parse(str);
+    if (!isNaN(t)) return t;
+    var m = String(str).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+    if (m) {
+      return new Date(m[3], m[2] - 1, m[1], m[4] || 0, m[5] || 0, m[6] || 0).getTime();
+    }
+    return Infinity;
+  }
+
+  function renderList() {
+    var pending = state.items.filter(isPending);
+    var others = state.items.filter(function (i) { return !isPending(i); });
+
+    pending.sort(function (a, b) { return parseDateForSort(a.dataEnvio) - parseDateForSort(b.dataEnvio); });
+    others.sort(function (a, b) { return parseDateForSort(b.dataEnvio) - parseDateForSort(a.dataEnvio); });
+
+    els.pendingCount.textContent = pending.length;
+    els.totalCount.textContent = state.items.length;
+
+    if (!state.items.length) {
+      els.listContainer.innerHTML = '<div class="empty-state">Nenhuma análise encontrada para o seu perfil.</div>';
+      return;
+    }
+
+    var ordered = pending.concat(others);
+    els.listContainer.innerHTML = "";
+    var list = document.createElement("div");
+    list.className = "driver-list";
+    ordered.forEach(function (item) {
+      list.appendChild(buildRow(item, isPending(item)));
+    });
+    els.listContainer.appendChild(list);
+  }
+
+  function statusPillClass(credito) {
+    var s = (credito || "").trim().toLowerCase();
+    if (s === STATUS_APPROVED.toLowerCase()) return "pill-approved";
+    if (s === STATUS_REJECTED.toLowerCase()) return "pill-rejected";
+    return "pill-pending";
+  }
+
+  function buildRow(item, priority) {
+    var div = document.createElement("div");
+    div.className = "driver-row" + (priority ? " priority" : "");
+
+    var info = document.createElement("div");
+    info.innerHTML =
+      '<div class="field-value"><strong>' + escapeHtml(item.nome) + "</strong></div>" +
+      '<div class="meta-row">' + escapeHtml(item.fornecedor) + " · enviado em " + escapeHtml(item.dataEnvio || "—") + "</div>";
+
+    var tel = document.createElement("div");
+    tel.innerHTML = '<div class="field-label">Telefone</div><div class="field-value">' + escapeHtml(item.telefone || "—") + "</div>";
+
+    var cpf = document.createElement("div");
+    cpf.innerHTML = '<div class="field-label">CPF</div><div class="field-value">' + escapeHtml(item.cpf || "—") + "</div>";
+
+    var status = document.createElement("div");
+    var pill = document.createElement("span");
+    pill.className = "status-pill " + statusPillClass(item.credito);
+    pill.textContent = item.credito || "Aguardando análise";
+    status.appendChild(pill);
+
+    var actions = document.createElement("div");
+    actions.className = "actions";
+
+    if (state.usuario.perfil !== "consultor99") {
+      var approveBtn = document.createElement("button");
+      approveBtn.className = "btn-approve";
+      approveBtn.textContent = "Aprovar";
+      approveBtn.addEventListener("click", function () { updateCredito(item, STATUS_APPROVED, approveBtn, rejectBtn); });
+
+      var rejectBtn = document.createElement("button");
+      rejectBtn.className = "btn-reject";
+      rejectBtn.textContent = "Reprovar";
+      rejectBtn.addEventListener("click", function () { updateCredito(item, STATUS_REJECTED, approveBtn, rejectBtn); });
+
+      actions.appendChild(approveBtn);
+      actions.appendChild(rejectBtn);
+    }
+
+    div.appendChild(info);
+    div.appendChild(tel);
+    div.appendChild(cpf);
+    div.appendChild(status);
+    div.appendChild(actions);
+    return div;
+  }
+
+  function updateCredito(item, newStatus, approveBtn, rejectBtn) {
+    approveBtn.disabled = true;
+    rejectBtn.disabled = true;
+    runServer("apiDefinirCredito", { rowNumber: item.rowNumber, fornecedor: item.fornecedor, novoStatus: newStatus })
+      .then(function (data) {
+        item.credito = data.credito;
+        item.dataAnalise = data.dataAnalise;
+        showToast(item.nome + " (" + item.fornecedor + ") marcado como " + newStatus + ".");
+        renderList();
+      })
+      .catch(function (err) {
+        showToast("Erro ao salvar: " + err.message, true);
+        approveBtn.disabled = false;
+        rejectBtn.disabled = false;
+      });
+  }
+
+  // ---------- Gestão de usuários ----------
+  els.newUserPerfil.addEventListener("change", function () {
+    els.newUserLocadoraWrap.classList.toggle("hidden", els.newUserPerfil.value !== "locadora");
+  });
+
+  function loadUsuarios() {
+    els.usersListContainer.innerHTML = '<div class="spinner"></div>';
+    runServer("apiListarUsuarios")
+      .then(function (data) {
+        state.usuarios = data.usuarios || [];
+        renderUsuarios();
+      })
+      .catch(function (err) {
+        els.usersListContainer.innerHTML = '<div class="empty-state">Erro ao carregar usuários: ' + escapeHtml(err.message) + '</div>';
+        showToast(err.message, true);
+      });
+  }
+
+  function renderUsuarios() {
+    if (!state.usuarios.length) {
+      els.usersListContainer.innerHTML = '<div class="empty-state">Nenhum usuário cadastrado.</div>';
+      return;
+    }
+    els.usersListContainer.innerHTML = "";
+    var list = document.createElement("div");
+    list.className = "user-list";
+    state.usuarios.forEach(function (u) {
+      list.appendChild(buildUserRow(u));
+    });
+    els.usersListContainer.appendChild(list);
+  }
+
+  function buildUserRow(u) {
+    var div = document.createElement("div");
+    div.className = "user-row";
+
+    var email = document.createElement("div");
+    email.innerHTML = '<div class="field-value"><strong>' + escapeHtml(u.email) + "</strong></div>";
+
+    var perfil = document.createElement("div");
+    perfil.innerHTML = '<div class="field-label">Perfil</div><div class="field-value">' + escapeHtml(u.perfil) + "</div>";
+
+    var locadora = document.createElement("div");
+    locadora.innerHTML = '<div class="field-label">Locadora</div><div class="field-value">' + escapeHtml(u.locadora || "—") + "</div>";
+
+    var actions = document.createElement("div");
+    actions.className = "actions";
+    var removeBtn = document.createElement("button");
+    removeBtn.className = "btn-danger";
+    removeBtn.textContent = "Remover";
+    removeBtn.addEventListener("click", function () {
+      if (!confirm("Remover acesso de " + u.email + "?")) return;
+      removeBtn.disabled = true;
+      runServer("apiRemoverUsuario", { email: u.email })
+        .then(function () {
+          showToast("Usuário removido.");
+          loadUsuarios();
+        })
+        .catch(function (err) {
+          showToast("Erro ao remover: " + err.message, true);
+          removeBtn.disabled = false;
+        });
+    });
+    actions.appendChild(removeBtn);
+
+    div.appendChild(email);
+    div.appendChild(perfil);
+    div.appendChild(locadora);
+    div.appendChild(actions);
+    return div;
+  }
+
+  els.saveUserBtn.addEventListener("click", function () {
+    var email = els.newUserEmail.value.trim();
+    var perfil = els.newUserPerfil.value;
+    var locadora = perfil === "locadora" ? els.newUserLocadora.value : "";
+    if (!email || email.indexOf("@") === -1) {
+      showToast("Informe um email válido.", true);
+      return;
+    }
+    els.saveUserBtn.disabled = true;
+    runServer("apiSalvarUsuario", { email: email, perfil: perfil, locadora: locadora })
+      .then(function () {
+        showToast("Usuário salvo.");
+        els.newUserEmail.value = "";
+        loadUsuarios();
+      })
+      .catch(function (err) {
+        showToast("Erro ao salvar: " + err.message, true);
+      })
+      .finally(function () {
+        els.saveUserBtn.disabled = false;
+      });
+  });
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#039;");
+  }
+
+  els.refreshBtn.addEventListener("click", loadData);
+})();
+</script>
+</body>
+</html>

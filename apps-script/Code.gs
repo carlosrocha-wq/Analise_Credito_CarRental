@@ -301,67 +301,70 @@ function installTrigger() {
 }
 
 // ======================================================================
-// Web App: backend para o HTML (autenticação por perfil, leitura/escrita
-// filtrada por locadora, e gestão de usuários).
+// Web App: serve o HTML (via HtmlService) e expõe funções de servidor
+// chamadas pelo navegador via google.script.run (sem HTTP/fetch, sem
+// CORS — HtmlService e a API google.script.run só funcionam juntos).
 // ======================================================================
 
-/**
- * Toda chamada do HTML vem como POST com um JSON { action, accessToken, ...}.
- * O accessToken é o token OAuth do Google obtido no navegador; aqui ele é
- * validado contra o endpoint oficial do Google antes de confiarmos no email.
- */
-function doPost(e) {
-  var result;
-  try {
-    var req = JSON.parse(e.postData.contents);
-    var email = getEmailFromAccessToken(req.accessToken);
-    if (!email) {
-      result = { error: 'Token inválido ou expirado. Faça login novamente.' };
-    } else {
-      var usuario = findUsuarioByEmail(email);
-      if (!usuario) {
-        result = { error: 'Seu email (' + email + ') não está cadastrado. Peça acesso a um administrador.' };
-      } else {
-        result = routeAction(req.action, req, usuario);
-      }
-    }
-  } catch (err) {
-    result = { error: 'Erro inesperado: ' + err.message };
-  }
-  return ContentService.createTextOutput(JSON.stringify(result)).setMimeType(ContentService.MimeType.JSON);
+function doGet(e) {
+  return HtmlService.createHtmlOutputFromFile('index')
+    .setTitle('Análise de Crédito — Locadoras')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1.0');
 }
 
-function routeAction(action, req, usuario) {
-  switch (action) {
-    case 'listarAnalises':
-      return { usuario: publicUsuario(usuario), items: listarAnalises(usuario) };
-    case 'definirCredito':
-      return definirCredito(req, usuario);
-    case 'listarUsuarios':
-      return listarUsuariosAction(usuario);
-    case 'salvarUsuario':
-      return salvarUsuarioAction(req, usuario);
-    case 'removerUsuario':
-      return removerUsuarioAction(req, usuario);
-    default:
-      return { error: 'Ação desconhecida: ' + action };
-  }
+/**
+ * Toda função chamada pelo google.script.run roda com a identidade do
+ * usuário que abriu o Web App (Session.getActiveUser()), já autenticada
+ * pelo próprio Google — não precisa validar token manualmente.
+ */
+function getUsuarioAtual_() {
+  var email = String(Session.getActiveUser().getEmail() || '').toLowerCase().trim();
+  if (!email) throw new Error('Não foi possível identificar seu email. Faça login com uma conta Google.');
+  var usuario = findUsuarioByEmail(email);
+  if (!usuario) throw new Error('Seu email (' + email + ') não está cadastrado. Peça acesso a um administrador.');
+  return usuario;
+}
+
+/**
+ * Diagnóstico temporário: chame pelo navegador (google.script.run) ou pelo
+ * editor para confirmar se Session.getActiveUser() identifica o usuário
+ * externo corretamente nesta implantação. Remover depois de validado.
+ */
+function apiDiagnosticoSessao() {
+  var activeEmail = '';
+  var effectiveEmail = '';
+  try { activeEmail = Session.getActiveUser().getEmail(); } catch (e) { activeEmail = 'ERRO: ' + e.message; }
+  try { effectiveEmail = Session.getEffectiveUser().getEmail(); } catch (e) { effectiveEmail = 'ERRO: ' + e.message; }
+  return { activeUserEmail: activeEmail, effectiveUserEmail: effectiveEmail };
+}
+
+function apiListarAnalises() {
+  var usuario = getUsuarioAtual_();
+  return { usuario: publicUsuario(usuario), items: listarAnalises(usuario) };
+}
+
+function apiDefinirCredito(req) {
+  var usuario = getUsuarioAtual_();
+  return definirCredito(req, usuario);
+}
+
+function apiListarUsuarios() {
+  var usuario = getUsuarioAtual_();
+  return listarUsuariosAction(usuario);
+}
+
+function apiSalvarUsuario(req) {
+  var usuario = getUsuarioAtual_();
+  return salvarUsuarioAction(req, usuario);
+}
+
+function apiRemoverUsuario(req) {
+  var usuario = getUsuarioAtual_();
+  return removerUsuarioAction(req, usuario);
 }
 
 function publicUsuario(usuario) {
   return { email: usuario.email, perfil: usuario.perfil, locadora: usuario.locadora };
-}
-
-/** Valida o access token do Google e devolve o email, ou null se inválido. */
-function getEmailFromAccessToken(accessToken) {
-  if (!accessToken) return null;
-  var resp = UrlFetchApp.fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-    headers: { Authorization: 'Bearer ' + accessToken },
-    muteHttpExceptions: true
-  });
-  if (resp.getResponseCode() !== 200) return null;
-  var info = JSON.parse(resp.getContentText());
-  return info.email ? String(info.email).toLowerCase().trim() : null;
 }
 
 // ---------- Aba Usuarios ----------
