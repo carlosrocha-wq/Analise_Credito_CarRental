@@ -129,6 +129,12 @@ function getFullName(person) {
   return (first + ' ' + last).trim();
 }
 
+function patchPersonById(baseUrl, apiKey, personId, customAttributes) {
+  return infobipRequest(baseUrl, apiKey, 'PATCH',
+    '/people/2/persons?identifier=' + encodeURIComponent(personId) + '&type=ID',
+    { customAttributes: customAttributes });
+}
+
 // ---------- Infobip -> Planilha ----------
 
 function syncPeopleToSheet(sheet, baseUrl, apiKey, persons) {
@@ -182,8 +188,7 @@ function syncPeopleToSheet(sheet, baseUrl, apiKey, persons) {
       attrUpdates['Enviar_Analise_' + fornecedor] = false;
     }
 
-    var patch = infobipRequest(baseUrl, apiKey, 'PATCH', '/people/2/persons/' + person.id,
-      { customAttributes: attrUpdates });
+    var patch = patchPersonById(baseUrl, apiKey, person.id, attrUpdates);
     if (patch.code < 200 || patch.code >= 300) {
       Logger.log('ERRO ao resetar Enviar_Analise para driver_id=' + driverId + ': HTTP ' + patch.code + ' ' + JSON.stringify(patch.body));
     } else {
@@ -230,8 +235,7 @@ function syncSheetToPeople(sheet, baseUrl, apiKey, driverIdToPerson) {
       continue;
     }
 
-    var patch = infobipRequest(baseUrl, apiKey, 'PATCH', '/people/2/persons/' + person.id,
-      { customAttributes: attrUpdates });
+    var patch = patchPersonById(baseUrl, apiKey, person.id, attrUpdates);
     if (patch.code < 200 || patch.code >= 300) {
       Logger.log('ERRO ao gravar decisão para driver_id=' + driverId + ': HTTP ' + patch.code + ' ' + JSON.stringify(patch.body));
       continue;
