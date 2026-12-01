@@ -265,8 +265,16 @@
 <div id="gate" class="wrap">
   <div class="card" style="max-width:420px; margin:60px auto;">
     <h1>Análise de Crédito — Locadoras</h1>
-    <p class="subtitle">Acesso restrito ao time autorizado. Faça login com sua conta Google cadastrada.</p>
-    <button class="btn-primary" id="loginBtn" style="width:100%;">Entrar com Google</button>
+    <p class="subtitle">Acesso restrito ao time autorizado. Entre com o email e a senha cadastrados pelo administrador.</p>
+    <div style="margin-bottom:14px;">
+      <label for="loginEmail">Email</label>
+      <input type="email" id="loginEmail" autocomplete="username" />
+    </div>
+    <div style="margin-bottom:14px;">
+      <label for="loginSenha">Senha</label>
+      <input type="password" id="loginSenha" autocomplete="current-password" />
+    </div>
+    <button class="btn-primary" id="loginBtn" style="width:100%;">Entrar</button>
     <p id="gateError" class="hidden" style="color:var(--bad-text); font-size:13px; margin-top:10px;"></p>
   </div>
 </div>
@@ -280,6 +288,7 @@
     <div class="user-bar">
       <span id="userEmail"></span>
       <span id="userProfile" class="profile-pill"></span>
+      <button class="btn-secondary" id="changePasswordBtn">Trocar senha</button>
       <button class="btn-secondary" id="signOutBtn">Sair</button>
     </div>
   </header>
@@ -334,33 +343,52 @@
         <button class="btn-primary" id="saveUserBtn" style="width:100%;">Salvar</button>
       </div>
     </div>
+    <div style="margin-bottom:16px;">
+      <label for="newUserSenha">Senha inicial (deixe em branco para não alterar uma senha já existente)</label>
+      <input type="text" id="newUserSenha" placeholder="mínimo 8 caracteres" />
+    </div>
     <div id="usersListContainer">
       <div class="spinner"></div>
     </div>
   </div>
 </div>
 
+<div id="changePasswordModal" class="wrap hidden" style="position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(0,0,0,0.5); z-index:998; display:flex; align-items:center; justify-content:center;">
+  <div class="card" style="max-width:380px; width:100%;">
+    <h2 style="margin-top:0;">Trocar senha</h2>
+    <div style="margin-bottom:14px;">
+      <label for="currentPasswordInput">Senha atual</label>
+      <input type="password" id="currentPasswordInput" />
+    </div>
+    <div style="margin-bottom:14px;">
+      <label for="newPasswordInput">Nova senha (mínimo 8 caracteres)</label>
+      <input type="password" id="newPasswordInput" />
+    </div>
+    <div class="actions">
+      <button class="btn-primary" id="confirmChangePasswordBtn">Confirmar</button>
+      <button class="btn-secondary" id="cancelChangePasswordBtn">Cancelar</button>
+    </div>
+  </div>
+</div>
+
 <div id="toast" class="hidden"></div>
 
-<script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 (function () {
   "use strict";
 
   // ======== CONFIGURAÇÃO (preencher antes de publicar) ========
   var CONFIG = {
-    CLIENT_ID: "230871495445-rip2m3qufj48ingvf1bu513svgebflrq.apps.googleusercontent.com",
     WEB_APP_URL: "COLE_AQUI_A_URL_DO_APPS_SCRIPT_WEB_APP",
     STATUS_APPROVED: "Aprovado",
     STATUS_REJECTED: "Reprovado"
   };
   // ================================================================
 
-  var SCOPES = "openid email profile";
+  var SESSION_STORAGE_KEY = "analiseCredito.sessionToken";
 
   var state = {
-    accessToken: null,
-    tokenClient: null,
+    sessionToken: localStorage.getItem(SESSION_STORAGE_KEY) || null,
     usuario: null,
     items: [],
     usuarios: []
@@ -369,10 +397,13 @@
   var els = {
     gate: document.getElementById("gate"),
     app: document.getElementById("app"),
+    loginEmail: document.getElementById("loginEmail"),
+    loginSenha: document.getElementById("loginSenha"),
     loginBtn: document.getElementById("loginBtn"),
     gateError: document.getElementById("gateError"),
     userEmail: document.getElementById("userEmail"),
     userProfile: document.getElementById("userProfile"),
+    changePasswordBtn: document.getElementById("changePasswordBtn"),
     signOutBtn: document.getElementById("signOutBtn"),
     tabAnalisesBtn: document.getElementById("tabAnalisesBtn"),
     tabUsuariosBtn: document.getElementById("tabUsuariosBtn"),
@@ -388,8 +419,14 @@
     newUserPerfil: document.getElementById("newUserPerfil"),
     newUserLocadora: document.getElementById("newUserLocadora"),
     newUserLocadoraWrap: document.getElementById("newUserLocadoraWrap"),
+    newUserSenha: document.getElementById("newUserSenha"),
     saveUserBtn: document.getElementById("saveUserBtn"),
-    usersListContainer: document.getElementById("usersListContainer")
+    usersListContainer: document.getElementById("usersListContainer"),
+    changePasswordModal: document.getElementById("changePasswordModal"),
+    currentPasswordInput: document.getElementById("currentPasswordInput"),
+    newPasswordInput: document.getElementById("newPasswordInput"),
+    confirmChangePasswordBtn: document.getElementById("confirmChangePasswordBtn"),
+    cancelChangePasswordBtn: document.getElementById("cancelChangePasswordBtn")
   };
 
   function showToast(msg, isError) {
@@ -401,7 +438,6 @@
 
   function checkConfig() {
     var problems = [];
-    if (CONFIG.CLIENT_ID.indexOf("SEU_CLIENT_ID") !== -1) problems.push("CLIENT_ID do Google OAuth não foi configurado.");
     if (CONFIG.WEB_APP_URL.indexOf("COLE_AQUI") !== -1) problems.push("URL do Apps Script Web App não foi configurada.");
     if (problems.length) {
       els.configWarning.classList.remove("hidden");
@@ -410,45 +446,9 @@
     return problems.length === 0;
   }
 
-  // ---------- Login Google ----------
-  els.loginBtn.addEventListener("click", function () {
-    if (!checkConfig()) { showToast("Configuração incompleta, veja o aviso na tela.", true); }
-    initGoogleAuth();
-  });
-
-  function initGoogleAuth() {
-    if (typeof google === "undefined" || !google.accounts) {
-      showToast("Não foi possível carregar o login do Google. Verifique sua conexão.", true);
-      return;
-    }
-    state.tokenClient = google.accounts.oauth2.initTokenClient({
-      client_id: CONFIG.CLIENT_ID,
-      scope: SCOPES,
-      callback: function (resp) {
-        if (resp && resp.access_token) {
-          state.accessToken = resp.access_token;
-          onSignedIn();
-        } else {
-          showToast("Falha ao autenticar com o Google.", true);
-        }
-      }
-    });
-    state.tokenClient.requestAccessToken();
-  }
-
-  els.signOutBtn.addEventListener("click", function () {
-    if (state.accessToken && google.accounts.oauth2.revoke) {
-      google.accounts.oauth2.revoke(state.accessToken, function () {});
-    }
-    state.accessToken = null;
-    state.usuario = null;
-    els.app.classList.add("hidden");
-    els.gate.classList.remove("hidden");
-  });
-
   // ---------- Backend (Apps Script Web App) ----------
   function callBackend(action, extra) {
-    var payload = Object.assign({ action: action, accessToken: state.accessToken }, extra || {});
+    var payload = Object.assign({ action: action, sessionToken: state.sessionToken }, extra || {});
     return fetch(CONFIG.WEB_APP_URL, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
@@ -462,24 +462,105 @@
     });
   }
 
-  function onSignedIn() {
-    callBackend("listarAnalises")
+  // ---------- Login por email + senha ----------
+  els.loginBtn.addEventListener("click", function () {
+    if (!checkConfig()) { showToast("Configuração incompleta, veja o aviso na tela.", true); return; }
+    var email = els.loginEmail.value.trim();
+    var senha = els.loginSenha.value;
+    if (!email || !senha) {
+      els.gateError.textContent = "Informe email e senha.";
+      els.gateError.classList.remove("hidden");
+      return;
+    }
+    els.loginBtn.disabled = true;
+    els.gateError.classList.add("hidden");
+    fetch(CONFIG.WEB_APP_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ action: "login", email: email, senha: senha })
+    }).then(function (resp) { return resp.json(); })
       .then(function (data) {
-        state.usuario = data.usuario;
-        state.items = data.items || [];
-        els.gate.classList.add("hidden");
-        els.app.classList.remove("hidden");
-        els.userEmail.textContent = state.usuario.email;
-        els.userProfile.textContent = state.usuario.perfil + (state.usuario.locadora ? " · " + state.usuario.locadora : "");
-        els.tabUsuariosBtn.classList.toggle("hidden", state.usuario.perfil !== "administrador");
-        checkConfig();
-        renderList();
+        if (data.error) throw new Error(data.error);
+        state.sessionToken = data.sessionToken;
+        localStorage.setItem(SESSION_STORAGE_KEY, state.sessionToken);
+        els.loginSenha.value = "";
+        onSignedIn(data.usuario);
       })
       .catch(function (err) {
         els.gateError.textContent = err.message;
         els.gateError.classList.remove("hidden");
+      })
+      .finally(function () {
+        els.loginBtn.disabled = false;
+      });
+  });
+
+  els.loginSenha.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") els.loginBtn.click();
+  });
+
+  els.signOutBtn.addEventListener("click", function () {
+    state.sessionToken = null;
+    state.usuario = null;
+    localStorage.removeItem(SESSION_STORAGE_KEY);
+    els.app.classList.add("hidden");
+    els.gate.classList.remove("hidden");
+  });
+
+  function onSignedIn(usuario) {
+    state.usuario = usuario;
+    els.gate.classList.add("hidden");
+    els.app.classList.remove("hidden");
+    els.userEmail.textContent = state.usuario.email;
+    els.userProfile.textContent = state.usuario.perfil + (state.usuario.locadora ? " · " + state.usuario.locadora : "");
+    els.tabUsuariosBtn.classList.toggle("hidden", state.usuario.perfil !== "administrador");
+    checkConfig();
+    loadData();
+  }
+
+  // Se já existe um token salvo (F5 ou reabertura), tenta retomar a sessão.
+  if (state.sessionToken) {
+    callBackend("listarAnalises")
+      .then(function (data) {
+        state.items = data.items || [];
+        onSignedIn(data.usuario);
+        renderList();
+      })
+      .catch(function () {
+        state.sessionToken = null;
+        localStorage.removeItem(SESSION_STORAGE_KEY);
       });
   }
+
+  // ---------- Trocar senha ----------
+  els.changePasswordBtn.addEventListener("click", function () {
+    els.currentPasswordInput.value = "";
+    els.newPasswordInput.value = "";
+    els.changePasswordModal.classList.remove("hidden");
+  });
+  els.cancelChangePasswordBtn.addEventListener("click", function () {
+    els.changePasswordModal.classList.add("hidden");
+  });
+  els.confirmChangePasswordBtn.addEventListener("click", function () {
+    var senhaAtual = els.currentPasswordInput.value;
+    var novaSenha = els.newPasswordInput.value;
+    if (novaSenha.length < 8) {
+      showToast("A nova senha precisa ter ao menos 8 caracteres.", true);
+      return;
+    }
+    els.confirmChangePasswordBtn.disabled = true;
+    callBackend("trocarSenha", { senhaAtual: senhaAtual, novaSenha: novaSenha })
+      .then(function () {
+        showToast("Senha alterada com sucesso.");
+        els.changePasswordModal.classList.add("hidden");
+      })
+      .catch(function (err) {
+        showToast("Erro ao trocar senha: " + err.message, true);
+      })
+      .finally(function () {
+        els.confirmChangePasswordBtn.disabled = false;
+      });
+  });
 
   // ---------- Abas ----------
   els.tabAnalisesBtn.addEventListener("click", function () { showTab("analises"); });
@@ -694,15 +775,21 @@
     var email = els.newUserEmail.value.trim();
     var perfil = els.newUserPerfil.value;
     var locadora = perfil === "locadora" ? els.newUserLocadora.value : "";
+    var novaSenha = els.newUserSenha.value;
     if (!email || email.indexOf("@") === -1) {
       showToast("Informe um email válido.", true);
       return;
     }
+    if (novaSenha && novaSenha.length < 8) {
+      showToast("A senha precisa ter ao menos 8 caracteres.", true);
+      return;
+    }
     els.saveUserBtn.disabled = true;
-    callBackend("salvarUsuario", { email: email, perfil: perfil, locadora: locadora })
+    callBackend("salvarUsuario", { email: email, perfil: perfil, locadora: locadora, novaSenha: novaSenha })
       .then(function () {
         showToast("Usuário salvo.");
         els.newUserEmail.value = "";
+        els.newUserSenha.value = "";
         loadUsuarios();
       })
       .catch(function (err) {
