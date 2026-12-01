@@ -4,13 +4,21 @@
  * Configuração necessária em Project Settings > Script Properties:
  *   INFOBIP_BASE_URL      ex: https://x1e4r4.api.infobip.com
  *   INFOBIP_API_KEY       chave da Infobip com escopo People Management (read+write)
- *   SPREADSHEET_ID        ID da planilha (mesma onde este script está vinculado, opcional)
+ *
+ * A busca de contatos pendentes usa o parâmetro "filter" da Infobip filtrando
+ * pelas tags Analise_credito_Nexovia/Seteloc/BR22 (aplicadas pelo flow do
+ * Moments no momento do envio para análise, e nunca removidas). Isso evita
+ * paginar toda a base de contatos (~300k) a cada execução — só os poucos
+ * contatos com essas tags são buscados. Dentro desse subconjunto, o atributo
+ * Enviar_Analise_X (resetado para false após o processamento) decide se há
+ * algo pendente a fazer; a tag em si não é mais usada após a busca.
  *
  * Trigger recomendado: time-driven, a cada 5 minutos, executando runSync().
  */
 
 var SHEET_NAME = 'Base_credito';
 var FORNECEDORES = ['Nexovia', 'Seteloc', 'BR22'];
+var TAG_PENDENTE = { Nexovia: 'Analise_credito_Nexovia', Seteloc: 'Analise_credito_Seteloc', BR22: 'Analise_credito_BR22' };
 
 // Colunas da aba Base_credito (1-based)
 var COL = {
@@ -54,7 +62,7 @@ function runSync() {
     return;
   }
   try {
-    var persons = fetchAllPersonsWithDriverId(baseUrl, apiKey);
+    var persons = fetchPendingPersons(baseUrl, apiKey);
     var driverIdToPerson = {};
     for (var i = 0; i < persons.length; i++) {
       var attrs = persons[i].customAttributes || {};
@@ -94,20 +102,29 @@ function infobipRequest(baseUrl, apiKey, method, path, body) {
   return { code: code, body: json };
 }
 
-function fetchAllPersonsWithDriverId(baseUrl, apiKey) {
+/**
+ * Busca só os contatos com análise pendente, filtrando por tag na própria
+ * Infobip (evita paginar a base inteira, que tem ~300k contatos).
+ */
+function fetchPendingPersons(baseUrl, apiKey) {
+  var filter = {
+    '#or': [
+      { '#contains': { tags: TAG_PENDENTE.Nexovia } },
+      { '#contains': { tags: TAG_PENDENTE.Seteloc } },
+      { '#contains': { tags: TAG_PENDENTE.BR22 } }
+    ]
+  };
   var all = [];
   var page = 1;
   while (true) {
-    var res = infobipRequest(baseUrl, apiKey, 'GET', '/people/2/persons?limit=1000&page=' + page);
+    var query = '?limit=1000&page=' + page + '&filter=' + encodeURIComponent(JSON.stringify(filter));
+    var res = infobipRequest(baseUrl, apiKey, 'GET', '/people/2/persons' + query);
     if (res.code !== 200) {
-      Logger.log('ERRO leitura People (page ' + page + '): HTTP ' + res.code + ' ' + JSON.stringify(res.body));
+      Logger.log('ERRO leitura People filtrada (page ' + page + '): HTTP ' + res.code + ' ' + JSON.stringify(res.body));
       break;
     }
     var persons = res.body.persons || [];
-    for (var i = 0; i < persons.length; i++) {
-      var attrs = persons[i].customAttributes || {};
-      if (attrs.driver_id) all.push(persons[i]);
-    }
+    all = all.concat(persons);
     if (persons.length < 1000) break;
     page++;
   }
