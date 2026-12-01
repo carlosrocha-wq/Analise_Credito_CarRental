@@ -17,8 +17,10 @@
  */
 
 var SHEET_NAME = 'Base_credito';
+var USERS_SHEET_NAME = 'Usuarios';
 var FORNECEDORES = ['Nexovia', 'Seteloc', 'BR22'];
 var TAG_PENDENTE = { Nexovia: 'Analise_credito_Nexovia', Seteloc: 'Analise_credito_Seteloc', BR22: 'Analise_credito_BR22' };
+var PERFIS = { ADMIN: 'administrador', LOCADORA: 'locadora', CONSULTOR: 'consultor99' };
 
 // Colunas da aba Base_credito (1-based)
 var COL = {
@@ -296,4 +298,238 @@ function installTrigger() {
   }
   ScriptApp.newTrigger('runSync').timeBased().everyMinutes(5).create();
   Logger.log('Trigger de 5 minutos instalado para runSync().');
+}
+
+// ======================================================================
+// Web App: backend para o HTML (autenticação por perfil, leitura/escrita
+// filtrada por locadora, e gestão de usuários).
+// ======================================================================
+
+/**
+ * Toda chamada do HTML vem como POST com um JSON { action, accessToken, ...}.
+ * O accessToken é o token OAuth do Google obtido no navegador; aqui ele é
+ * validado contra o endpoint oficial do Google antes de confiarmos no email.
+ */
+function doPost(e) {
+  var result;
+  try {
+    var req = JSON.parse(e.postData.contents);
+    var email = getEmailFromAccessToken(req.accessToken);
+    if (!email) {
+      result = { error: 'Token inválido ou expirado. Faça login novamente.' };
+    } else {
+      var usuario = findUsuarioByEmail(email);
+      if (!usuario) {
+        result = { error: 'Seu email (' + email + ') não está cadastrado. Peça acesso a um administrador.' };
+      } else {
+        result = routeAction(req.action, req, usuario);
+      }
+    }
+  } catch (err) {
+    result = { error: 'Erro inesperado: ' + err.message };
+  }
+  return ContentService.createTextOutput(JSON.stringify(result)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function routeAction(action, req, usuario) {
+  switch (action) {
+    case 'listarAnalises':
+      return { usuario: usuario, items: listarAnalises(usuario) };
+    case 'definirCredito':
+      return definirCredito(req, usuario);
+    case 'listarUsuarios':
+      return listarUsuariosAction(usuario);
+    case 'salvarUsuario':
+      return salvarUsuarioAction(req, usuario);
+    case 'removerUsuario':
+      return removerUsuarioAction(req, usuario);
+    default:
+      return { error: 'Ação desconhecida: ' + action };
+  }
+}
+
+/** Valida o access token do Google e devolve o email, ou null se inválido. */
+function getEmailFromAccessToken(accessToken) {
+  if (!accessToken) return null;
+  var resp = UrlFetchApp.fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+    headers: { Authorization: 'Bearer ' + accessToken },
+    muteHttpExceptions: true
+  });
+  if (resp.getResponseCode() !== 200) return null;
+  var info = JSON.parse(resp.getContentText());
+  return info.email ? String(info.email).toLowerCase().trim() : null;
+}
+
+// ---------- Aba Usuarios ----------
+
+var USERS_COL = { EMAIL: 1, PERFIL: 2, LOCADORA: 3 };
+
+function getUsersSheet() {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(USERS_SHEET_NAME);
+  if (!sheet) throw new Error('Aba "' + USERS_SHEET_NAME + '" não encontrada.');
+  return sheet;
+}
+
+function listUsuarios() {
+  var sheet = getUsersSheet();
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return [];
+  var data = sheet.getRange(2, 1, lastRow - 1, 3).getValues();
+  var usuarios = [];
+  for (var i = 0; i < data.length; i++) {
+    var email = String(data[i][USERS_COL.EMAIL - 1] || '').trim();
+    if (!email) continue;
+    usuarios.push({
+      rowNumber: i + 2,
+      email: email.toLowerCase(),
+      perfil: String(data[i][USERS_COL.PERFIL - 1] || '').trim(),
+      locadora: String(data[i][USERS_COL.LOCADORA - 1] || '').trim()
+    });
+  }
+  return usuarios;
+}
+
+function findUsuarioByEmail(email) {
+  var usuarios = listUsuarios();
+  for (var i = 0; i < usuarios.length; i++) {
+    if (usuarios[i].email === email) return usuarios[i];
+  }
+  return null;
+}
+
+function isAdmin(usuario) {
+  return usuario.perfil === PERFIS.ADMIN;
+}
+
+// ---------- Endpoints de leitura/escrita de análises ----------
+
+/** Devolve as linhas da planilha visíveis para o perfil do usuário. */
+function listarAnalises(usuario) {
+  var sheet = getSheet();
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return [];
+  var data = sheet.getRange(2, 1, lastRow - 1, COL.BR22_SYNC).getValues();
+
+  var fornecedoresVisiveis = fornecedoresVisiveisPara(usuario);
+  var items = [];
+  for (var r = 0; r < data.length; r++) {
+    var row = data[r];
+    var driverId = String(row[COL.DRIVER_ID - 1] || '').trim();
+    var nome = String(row[COL.NOME - 1] || '').trim();
+    if (!driverId && !nome) continue;
+    var rowNumber = r + 2;
+
+    for (var f = 0; f < FORNECEDORES.length; f++) {
+      var fornecedor = FORNECEDORES[f];
+      if (fornecedoresVisiveis.indexOf(fornecedor) === -1) continue;
+      var cols = FORNECEDOR_COLS[fornecedor];
+      var dataEnvio = row[cols.dataEnvio - 1] || '';
+      if (!dataEnvio) continue;
+      items.push({
+        rowNumber: rowNumber,
+        driverId: driverId,
+        nome: nome,
+        telefone: row[COL.TELEFONE - 1] || '',
+        cpf: row[COL.CPF - 1] || '',
+        fornecedor: fornecedor,
+        dataEnvio: dataEnvio,
+        credito: row[cols.credito - 1] || '',
+        dataAnalise: row[cols.dataAnalise - 1] || ''
+      });
+    }
+  }
+  return items;
+}
+
+function fornecedoresVisiveisPara(usuario) {
+  if (usuario.perfil === PERFIS.ADMIN || usuario.perfil === PERFIS.CONSULTOR) return FORNECEDORES;
+  if (usuario.perfil === PERFIS.LOCADORA) return FORNECEDORES.indexOf(usuario.locadora) !== -1 ? [usuario.locadora] : [];
+  return [];
+}
+
+/** Aplica Aprovado/Reprovado numa linha, só se o usuário puder decidir sobre aquele fornecedor. */
+function definirCredito(req, usuario) {
+  if (usuario.perfil === PERFIS.CONSULTOR) {
+    return { error: 'Perfil consultor99 tem acesso somente de leitura.' };
+  }
+  var fornecedor = req.fornecedor;
+  if (FORNECEDORES.indexOf(fornecedor) === -1) return { error: 'Fornecedor inválido.' };
+
+  var visiveis = fornecedoresVisiveisPara(usuario);
+  if (visiveis.indexOf(fornecedor) === -1) {
+    return { error: 'Você não tem permissão para decidir sobre ' + fornecedor + '.' };
+  }
+  if (['Aprovado', 'Reprovado'].indexOf(req.novoStatus) === -1) {
+    return { error: 'Status inválido.' };
+  }
+
+  var sheet = getSheet();
+  var cols = FORNECEDOR_COLS[fornecedor];
+  var rowNumber = parseInt(req.rowNumber, 10);
+  if (!rowNumber || rowNumber < 2 || rowNumber > sheet.getLastRow()) {
+    return { error: 'Linha inválida.' };
+  }
+  // Confere que a linha de fato tem um envio para este fornecedor, para que
+  // um usuário não consiga gravar decisão numa linha/fornecedor sem envio real.
+  var dataEnvioAtual = sheet.getRange(rowNumber, cols.dataEnvio).getValue();
+  if (!dataEnvioAtual) {
+    return { error: 'Esta linha não tem envio registrado para ' + fornecedor + '.' };
+  }
+
+  var dataAnaliseIso = normalizeIsoDate(new Date());
+  var range = sheet.getRange(rowNumber, cols.credito, 1, 2);
+  range.setValues([[req.novoStatus, dataAnaliseIso]]);
+
+  return { ok: true, credito: req.novoStatus, dataAnalise: dataAnaliseIso };
+}
+
+// ---------- Endpoints de gestão de usuários (só administrador) ----------
+
+function listarUsuariosAction(usuario) {
+  if (!isAdmin(usuario)) return { error: 'Somente administradores podem gerenciar usuários.' };
+  return { usuarios: listUsuarios() };
+}
+
+function salvarUsuarioAction(req, usuario) {
+  if (!isAdmin(usuario)) return { error: 'Somente administradores podem gerenciar usuários.' };
+  var email = String(req.email || '').trim().toLowerCase();
+  var perfil = String(req.perfil || '').trim();
+  var locadora = String(req.locadora || '').trim();
+
+  if (!email || email.indexOf('@') === -1) return { error: 'Email inválido.' };
+  if ([PERFIS.ADMIN, PERFIS.LOCADORA, PERFIS.CONSULTOR].indexOf(perfil) === -1) return { error: 'Perfil inválido.' };
+  if (perfil === PERFIS.LOCADORA && FORNECEDORES.indexOf(locadora) === -1) {
+    return { error: 'Para perfil locadora, informe uma locadora válida: ' + FORNECEDORES.join(', ') + '.' };
+  }
+  if (perfil !== PERFIS.LOCADORA) locadora = '';
+
+  var sheet = getUsersSheet();
+  var usuarios = listUsuarios();
+  var existente = null;
+  for (var i = 0; i < usuarios.length; i++) {
+    if (usuarios[i].email === email) { existente = usuarios[i]; break; }
+  }
+
+  if (existente) {
+    sheet.getRange(existente.rowNumber, 1, 1, 3).setValues([[email, perfil, locadora]]);
+  } else {
+    sheet.appendRow([email, perfil, locadora]);
+  }
+  return { ok: true };
+}
+
+function removerUsuarioAction(req, usuario) {
+  if (!isAdmin(usuario)) return { error: 'Somente administradores podem gerenciar usuários.' };
+  var email = String(req.email || '').trim().toLowerCase();
+  if (email === usuario.email) return { error: 'Você não pode remover o próprio acesso.' };
+
+  var sheet = getUsersSheet();
+  var usuarios = listUsuarios();
+  for (var i = 0; i < usuarios.length; i++) {
+    if (usuarios[i].email === email) {
+      sheet.deleteRow(usuarios[i].rowNumber);
+      return { ok: true };
+    }
+  }
+  return { error: 'Usuário não encontrado.' };
 }

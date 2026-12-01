@@ -107,8 +107,13 @@
     color: var(--bad-text);
     border: 1px solid var(--bad-text);
   }
+  .btn-danger {
+    background: var(--bad-bg);
+    color: var(--bad-text);
+    border: 1px solid var(--bad-text);
+  }
   button:disabled { opacity: 0.5; cursor: not-allowed; }
-  input[type="password"], input[type="text"] {
+  input[type="text"], input[type="email"], select {
     width: 100%;
     padding: 10px 12px;
     border-radius: 8px;
@@ -118,8 +123,6 @@
     font-size: 14px;
   }
   label { font-size: 13px; color: var(--text-muted); display: block; margin-bottom: 6px; }
-  #gate { max-width: 420px; margin: 60px auto; }
-  .gate-field { margin-bottom: 14px; }
   .hidden { display: none !important; }
   .toolbar {
     display: flex;
@@ -128,6 +131,22 @@
     align-items: center;
     justify-content: space-between;
     margin-bottom: 12px;
+  }
+  .tabs {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+  }
+  .tab-btn {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+  }
+  .tab-btn.active {
+    background: var(--accent);
+    color: #fff;
+    border-color: var(--accent);
   }
   .status-pill {
     display: inline-block;
@@ -140,8 +159,7 @@
   .pill-approved { background: var(--ok-bg); color: var(--ok-text); }
   .pill-rejected { background: var(--bad-bg); color: var(--bad-text); }
   .pill-other { background: var(--border); color: var(--text-muted); }
-  table { width: 100%; border-collapse: collapse; }
-  .driver-list { display: flex; flex-direction: column; gap: 10px; }
+  .driver-list, .user-list { display: flex; flex-direction: column; gap: 10px; }
   .driver-row {
     border: 1px solid var(--border);
     border-radius: 10px;
@@ -155,15 +173,37 @@
       grid-template-columns: 2fr 1.3fr 1.3fr 1fr auto;
       align-items: center;
     }
+    .user-row {
+      grid-template-columns: 2fr 1fr 1fr auto;
+      align-items: center;
+    }
   }
   .driver-row.priority {
     border-color: var(--warn-border);
     background: var(--warn-bg);
   }
+  .user-row {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 10px;
+    align-items: center;
+  }
   .field-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.03em; }
   .field-value { font-size: 14px; word-break: break-word; }
   .actions { display: flex; gap: 8px; flex-wrap: wrap; }
   .meta-row { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+  .form-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  @media (min-width: 640px) {
+    .form-grid { grid-template-columns: 2fr 1fr 1fr auto; align-items: end; }
+  }
   #toast {
     position: fixed;
     bottom: 20px;
@@ -195,6 +235,15 @@
     font-size: 13px;
     color: var(--text-muted);
   }
+  .profile-pill {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background: var(--border);
+    color: var(--text);
+  }
   .config-warning {
     background: var(--warn-bg);
     border: 1px solid var(--warn-border);
@@ -214,14 +263,10 @@
 <body>
 
 <div id="gate" class="wrap">
-  <div class="card">
+  <div class="card" style="max-width:420px; margin:60px auto;">
     <h1>Análise de Crédito — Locadoras</h1>
-    <p class="subtitle">Acesso restrito ao time autorizado.</p>
-    <div class="gate-field">
-      <label for="passwordInput">Senha de acesso</label>
-      <input type="password" id="passwordInput" autocomplete="off" />
-    </div>
-    <button class="btn-primary" id="passwordSubmit" style="width:100%;">Entrar</button>
+    <p class="subtitle">Acesso restrito ao time autorizado. Faça login com sua conta Google cadastrada.</p>
+    <button class="btn-primary" id="loginBtn" style="width:100%;">Entrar com Google</button>
     <p id="gateError" class="hidden" style="color:var(--bad-text); font-size:13px; margin-top:10px;"></p>
   </div>
 </div>
@@ -230,17 +275,23 @@
   <header>
     <div>
       <h1>Análise de Crédito — Locadoras</h1>
-      <div class="subtitle">Aba "Base_credito" · Nexovia, Seteloc e BR22</div>
+      <div class="subtitle">Nexovia, Seteloc e BR22</div>
     </div>
     <div class="user-bar">
       <span id="userEmail"></span>
+      <span id="userProfile" class="profile-pill"></span>
       <button class="btn-secondary" id="signOutBtn">Sair</button>
     </div>
   </header>
 
   <div id="configWarning" class="config-warning hidden"></div>
 
-  <div class="card">
+  <div class="tabs">
+    <button class="tab-btn active" id="tabAnalisesBtn">Análises</button>
+    <button class="tab-btn hidden" id="tabUsuariosBtn">Gestão de usuários</button>
+  </div>
+
+  <div id="panelAnalises" class="card">
     <div class="toolbar">
       <div>
         <strong id="pendingCount">0</strong> aguardando análise ·
@@ -251,6 +302,39 @@
       </div>
     </div>
     <div id="listContainer">
+      <div class="spinner"></div>
+    </div>
+  </div>
+
+  <div id="panelUsuarios" class="card hidden">
+    <h2 style="margin-top:0;">Gestão de usuários</h2>
+    <p class="subtitle">Somente administradores podem acessar esta tela.</p>
+    <div class="form-grid">
+      <div>
+        <label for="newUserEmail">Email</label>
+        <input type="email" id="newUserEmail" placeholder="nome@empresa.com.br" />
+      </div>
+      <div>
+        <label for="newUserPerfil">Perfil</label>
+        <select id="newUserPerfil">
+          <option value="administrador">administrador</option>
+          <option value="locadora">locadora</option>
+          <option value="consultor99">consultor99</option>
+        </select>
+      </div>
+      <div id="newUserLocadoraWrap">
+        <label for="newUserLocadora">Locadora</label>
+        <select id="newUserLocadora">
+          <option value="Nexovia">Nexovia</option>
+          <option value="Seteloc">Seteloc</option>
+          <option value="BR22">BR22</option>
+        </select>
+      </div>
+      <div>
+        <button class="btn-primary" id="saveUserBtn" style="width:100%;">Salvar</button>
+      </div>
+    </div>
+    <div id="usersListContainer">
       <div class="spinner"></div>
     </div>
   </div>
@@ -266,45 +350,46 @@
   // ======== CONFIGURAÇÃO (preencher antes de publicar) ========
   var CONFIG = {
     CLIENT_ID: "230871495445-rip2m3qufj48ingvf1bu513svgebflrq.apps.googleusercontent.com",
-    SPREADSHEET_ID: "1MXzhU80Za5SUaok_GCvqY8G2c-H9SH3IqW36m9cscpQ",
-    SHEET_NAME: "Base_credito",
-    ACCESS_PASSWORD: "wXiYkwDKMwmGQC",
+    WEB_APP_URL: "COLE_AQUI_A_URL_DO_APPS_SCRIPT_WEB_APP",
     STATUS_APPROVED: "Aprovado",
     STATUS_REJECTED: "Reprovado"
   };
   // ================================================================
 
-  var SCOPES = "https://www.googleapis.com/auth/spreadsheets";
-  var RANGE_READ = "'" + CONFIG.SHEET_NAME + "'!A1:P1000";
-
-  // Colunas da aba Base_credito (0-based, igual ordem das colunas A..P)
-  var COLS = { DRIVER_ID: 0, NOME: 1, TELEFONE: 2, CPF: 3 };
-  var FORNECEDORES = [
-    { nome: "Nexovia", dataEnvio: 4, credito: 5, dataAnalise: 6 },
-    { nome: "Seteloc", dataEnvio: 7, credito: 8, dataAnalise: 9 },
-    { nome: "BR22", dataEnvio: 10, credito: 11, dataAnalise: 12 }
-  ];
+  var SCOPES = "openid email profile";
 
   var state = {
     accessToken: null,
     tokenClient: null,
-    items: [] // uma entrada por motorista+fornecedor pendente ou já decidido
+    usuario: null,
+    items: [],
+    usuarios: []
   };
 
   var els = {
     gate: document.getElementById("gate"),
     app: document.getElementById("app"),
-    passwordInput: document.getElementById("passwordInput"),
-    passwordSubmit: document.getElementById("passwordSubmit"),
+    loginBtn: document.getElementById("loginBtn"),
     gateError: document.getElementById("gateError"),
     userEmail: document.getElementById("userEmail"),
+    userProfile: document.getElementById("userProfile"),
     signOutBtn: document.getElementById("signOutBtn"),
+    tabAnalisesBtn: document.getElementById("tabAnalisesBtn"),
+    tabUsuariosBtn: document.getElementById("tabUsuariosBtn"),
+    panelAnalises: document.getElementById("panelAnalises"),
+    panelUsuarios: document.getElementById("panelUsuarios"),
     listContainer: document.getElementById("listContainer"),
     pendingCount: document.getElementById("pendingCount"),
     totalCount: document.getElementById("totalCount"),
     refreshBtn: document.getElementById("refreshBtn"),
     toast: document.getElementById("toast"),
-    configWarning: document.getElementById("configWarning")
+    configWarning: document.getElementById("configWarning"),
+    newUserEmail: document.getElementById("newUserEmail"),
+    newUserPerfil: document.getElementById("newUserPerfil"),
+    newUserLocadora: document.getElementById("newUserLocadora"),
+    newUserLocadoraWrap: document.getElementById("newUserLocadoraWrap"),
+    saveUserBtn: document.getElementById("saveUserBtn"),
+    usersListContainer: document.getElementById("usersListContainer")
   };
 
   function showToast(msg, isError) {
@@ -317,7 +402,7 @@
   function checkConfig() {
     var problems = [];
     if (CONFIG.CLIENT_ID.indexOf("SEU_CLIENT_ID") !== -1) problems.push("CLIENT_ID do Google OAuth não foi configurado.");
-    if (CONFIG.ACCESS_PASSWORD === "TROQUE_ESTA_SENHA") problems.push("Senha de acesso ainda é o valor padrão — troque antes de publicar.");
+    if (CONFIG.WEB_APP_URL.indexOf("COLE_AQUI") !== -1) problems.push("URL do Apps Script Web App não foi configurada.");
     if (problems.length) {
       els.configWarning.classList.remove("hidden");
       els.configWarning.innerHTML = "<strong>Configuração incompleta:</strong><br>" + problems.join("<br>");
@@ -325,28 +410,12 @@
     return problems.length === 0;
   }
 
-  // ---------- Senha de acesso ----------
-  function initGate() {
-    els.passwordSubmit.addEventListener("click", trySubmitPassword);
-    els.passwordInput.addEventListener("keydown", function (e) {
-      if (e.key === "Enter") trySubmitPassword();
-    });
-  }
+  // ---------- Login Google ----------
+  els.loginBtn.addEventListener("click", function () {
+    if (!checkConfig()) { showToast("Configuração incompleta, veja o aviso na tela.", true); }
+    initGoogleAuth();
+  });
 
-  function trySubmitPassword() {
-    var val = els.passwordInput.value;
-    if (val === CONFIG.ACCESS_PASSWORD) {
-      els.gate.classList.add("hidden");
-      els.app.classList.remove("hidden");
-      checkConfig();
-      initGoogleAuth();
-    } else {
-      els.gateError.textContent = "Senha incorreta.";
-      els.gateError.classList.remove("hidden");
-    }
-  }
-
-  // ---------- Google OAuth (Identity Services, implicit token) ----------
   function initGoogleAuth() {
     if (typeof google === "undefined" || !google.accounts) {
       showToast("Não foi possível carregar o login do Google. Verifique sua conexão.", true);
@@ -367,97 +436,69 @@
     state.tokenClient.requestAccessToken();
   }
 
-  function onSignedIn() {
-    els.userEmail.textContent = "Conectado ao Google";
-    fetchUserInfo();
-    loadData();
-  }
-
-  function fetchUserInfo() {
-    fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
-      headers: { Authorization: "Bearer " + state.accessToken }
-    }).then(function (r) { return r.json(); })
-      .then(function (info) {
-        if (info && info.email) els.userEmail.textContent = info.email;
-      }).catch(function () {});
-  }
-
   els.signOutBtn.addEventListener("click", function () {
     if (state.accessToken && google.accounts.oauth2.revoke) {
       google.accounts.oauth2.revoke(state.accessToken, function () {});
     }
     state.accessToken = null;
+    state.usuario = null;
     els.app.classList.add("hidden");
     els.gate.classList.remove("hidden");
-    els.passwordInput.value = "";
   });
 
-  // ---------- Google Sheets API ----------
-  function sheetsGet(range) {
-    var url = "https://sheets.googleapis.com/v4/spreadsheets/" + CONFIG.SPREADSHEET_ID +
-      "/values/" + encodeURIComponent(range);
-    return fetch(url, { headers: { Authorization: "Bearer " + state.accessToken } })
-      .then(handleApiResponse);
+  // ---------- Backend (Apps Script Web App) ----------
+  function callBackend(action, extra) {
+    var payload = Object.assign({ action: action, accessToken: state.accessToken }, extra || {});
+    return fetch(CONFIG.WEB_APP_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(payload)
+    }).then(function (resp) {
+      if (!resp.ok) throw new Error("Erro HTTP " + resp.status);
+      return resp.json();
+    }).then(function (data) {
+      if (data.error) throw new Error(data.error);
+      return data;
+    });
   }
 
-  function sheetsUpdateCreditDecision(rowNumber, creditoCol, dataAnaliseCol, newStatus, dataAnaliseIso) {
-    var colLetter = function (idx) { return String.fromCharCode(65 + idx); }; // 0-based -> A, B, C...
-    var range = "'" + CONFIG.SHEET_NAME + "'!" + colLetter(creditoCol) + rowNumber + ":" + colLetter(dataAnaliseCol) + rowNumber;
-    var url = "https://sheets.googleapis.com/v4/spreadsheets/" + CONFIG.SPREADSHEET_ID +
-      "/values/" + encodeURIComponent(range) + "?valueInputOption=USER_ENTERED";
-    return fetch(url, {
-      method: "PUT",
-      headers: {
-        Authorization: "Bearer " + state.accessToken,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({ range: range, majorDimension: "ROWS", values: [[newStatus, dataAnaliseIso]] })
-    }).then(handleApiResponse);
-  }
-
-  function handleApiResponse(resp) {
-    if (resp.status === 401) {
-      throw new Error("Sessão expirada. Faça login novamente.");
-    }
-    if (!resp.ok) {
-      return resp.json().catch(function () { return {}; }).then(function (body) {
-        var msg = (body && body.error && body.error.message) || ("Erro HTTP " + resp.status);
-        throw new Error(msg);
+  function onSignedIn() {
+    callBackend("listarAnalises")
+      .then(function (data) {
+        state.usuario = data.usuario;
+        state.items = data.items || [];
+        els.gate.classList.add("hidden");
+        els.app.classList.remove("hidden");
+        els.userEmail.textContent = state.usuario.email;
+        els.userProfile.textContent = state.usuario.perfil + (state.usuario.locadora ? " · " + state.usuario.locadora : "");
+        els.tabUsuariosBtn.classList.toggle("hidden", state.usuario.perfil !== "administrador");
+        checkConfig();
+        renderList();
+      })
+      .catch(function (err) {
+        els.gateError.textContent = err.message;
+        els.gateError.classList.remove("hidden");
       });
-    }
-    return resp.json();
   }
 
-  // ---------- Carregar e renderizar dados ----------
+  // ---------- Abas ----------
+  els.tabAnalisesBtn.addEventListener("click", function () { showTab("analises"); });
+  els.tabUsuariosBtn.addEventListener("click", function () { showTab("usuarios"); });
+
+  function showTab(tab) {
+    els.tabAnalisesBtn.classList.toggle("active", tab === "analises");
+    els.tabUsuariosBtn.classList.toggle("active", tab === "usuarios");
+    els.panelAnalises.classList.toggle("hidden", tab !== "analises");
+    els.panelUsuarios.classList.toggle("hidden", tab !== "usuarios");
+    if (tab === "usuarios") loadUsuarios();
+  }
+
+  // ---------- Análises ----------
   function loadData() {
     els.listContainer.innerHTML = '<div class="spinner"></div>';
-    sheetsGet(RANGE_READ)
+    callBackend("listarAnalises")
       .then(function (data) {
-        var values = data.values || [];
-        var body = values.slice(1);
-        var items = [];
-        body.forEach(function (r, idx) {
-          var driverId = r[COLS.DRIVER_ID] || "";
-          var nome = r[COLS.NOME] || "";
-          if (!driverId && !nome) return; // linha vazia
-          var rowNumber = idx + 2;
-          FORNECEDORES.forEach(function (f) {
-            var dataEnvio = r[f.dataEnvio] || "";
-            if (!dataEnvio) return; // este fornecedor não foi enviado para este motorista
-            items.push({
-              rowNumber: rowNumber,
-              driverId: driverId,
-              nome: nome,
-              telefone: r[COLS.TELEFONE] || "",
-              cpf: r[COLS.CPF] || "",
-              fornecedor: f,
-              dataEnvio: dataEnvio,
-              credito: r[f.credito] || "",
-              dataAnalise: r[f.dataAnalise] || ""
-            });
-          });
-        });
-        state.items = items;
+        state.items = data.items || [];
         renderList();
       })
       .catch(function (err) {
@@ -467,14 +508,14 @@
   }
 
   function isPending(item) {
-    return !item.credito.trim();
+    return !item.credito || !String(item.credito).trim();
   }
 
   function parseDateForSort(str) {
-    if (!str) return Infinity; // sem data vai para o fim
+    if (!str) return Infinity;
     var t = Date.parse(str);
     if (!isNaN(t)) return t;
-    var m = str.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+    var m = String(str).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
     if (m) {
       return new Date(m[3], m[2] - 1, m[1], m[4] || 0, m[5] || 0, m[6] || 0).getTime();
     }
@@ -492,7 +533,7 @@
     els.totalCount.textContent = state.items.length;
 
     if (!state.items.length) {
-      els.listContainer.innerHTML = '<div class="empty-state">Nenhuma análise encontrada na planilha.</div>';
+      els.listContainer.innerHTML = '<div class="empty-state">Nenhuma análise encontrada para o seu perfil.</div>';
       return;
     }
 
@@ -520,7 +561,7 @@
     var info = document.createElement("div");
     info.innerHTML =
       '<div class="field-value"><strong>' + escapeHtml(item.nome) + "</strong></div>" +
-      '<div class="meta-row">' + escapeHtml(item.fornecedor.nome) + " · enviado em " + escapeHtml(item.dataEnvio || "—") + "</div>";
+      '<div class="meta-row">' + escapeHtml(item.fornecedor) + " · enviado em " + escapeHtml(item.dataEnvio || "—") + "</div>";
 
     var tel = document.createElement("div");
     tel.innerHTML = '<div class="field-label">Telefone</div><div class="field-value">' + escapeHtml(item.telefone || "—") + "</div>";
@@ -536,18 +577,21 @@
 
     var actions = document.createElement("div");
     actions.className = "actions";
-    var approveBtn = document.createElement("button");
-    approveBtn.className = "btn-approve";
-    approveBtn.textContent = "Aprovar";
-    approveBtn.addEventListener("click", function () { updateCredito(item, CONFIG.STATUS_APPROVED, approveBtn, rejectBtn); });
 
-    var rejectBtn = document.createElement("button");
-    rejectBtn.className = "btn-reject";
-    rejectBtn.textContent = "Reprovar";
-    rejectBtn.addEventListener("click", function () { updateCredito(item, CONFIG.STATUS_REJECTED, approveBtn, rejectBtn); });
+    if (state.usuario.perfil !== "consultor99") {
+      var approveBtn = document.createElement("button");
+      approveBtn.className = "btn-approve";
+      approveBtn.textContent = "Aprovar";
+      approveBtn.addEventListener("click", function () { updateCredito(item, CONFIG.STATUS_APPROVED, approveBtn, rejectBtn); });
 
-    actions.appendChild(approveBtn);
-    actions.appendChild(rejectBtn);
+      var rejectBtn = document.createElement("button");
+      rejectBtn.className = "btn-reject";
+      rejectBtn.textContent = "Reprovar";
+      rejectBtn.addEventListener("click", function () { updateCredito(item, CONFIG.STATUS_REJECTED, approveBtn, rejectBtn); });
+
+      actions.appendChild(approveBtn);
+      actions.appendChild(rejectBtn);
+    }
 
     div.appendChild(info);
     div.appendChild(tel);
@@ -560,12 +604,11 @@
   function updateCredito(item, newStatus, approveBtn, rejectBtn) {
     approveBtn.disabled = true;
     rejectBtn.disabled = true;
-    var dataAnaliseIso = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
-    sheetsUpdateCreditDecision(item.rowNumber, item.fornecedor.credito, item.fornecedor.dataAnalise, newStatus, dataAnaliseIso)
-      .then(function () {
-        item.credito = newStatus;
-        item.dataAnalise = dataAnaliseIso;
-        showToast(item.nome + " (" + item.fornecedor.nome + ") marcado como " + newStatus + ".");
+    callBackend("definirCredito", { rowNumber: item.rowNumber, fornecedor: item.fornecedor, novoStatus: newStatus })
+      .then(function (data) {
+        item.credito = data.credito;
+        item.dataAnalise = data.dataAnalise;
+        showToast(item.nome + " (" + item.fornecedor + ") marcado como " + newStatus + ".");
         renderList();
       })
       .catch(function (err) {
@@ -574,6 +617,101 @@
         rejectBtn.disabled = false;
       });
   }
+
+  // ---------- Gestão de usuários ----------
+  els.newUserPerfil.addEventListener("change", function () {
+    els.newUserLocadoraWrap.classList.toggle("hidden", els.newUserPerfil.value !== "locadora");
+  });
+
+  function loadUsuarios() {
+    els.usersListContainer.innerHTML = '<div class="spinner"></div>';
+    callBackend("listarUsuarios")
+      .then(function (data) {
+        state.usuarios = data.usuarios || [];
+        renderUsuarios();
+      })
+      .catch(function (err) {
+        els.usersListContainer.innerHTML = '<div class="empty-state">Erro ao carregar usuários: ' + escapeHtml(err.message) + '</div>';
+        showToast(err.message, true);
+      });
+  }
+
+  function renderUsuarios() {
+    if (!state.usuarios.length) {
+      els.usersListContainer.innerHTML = '<div class="empty-state">Nenhum usuário cadastrado.</div>';
+      return;
+    }
+    els.usersListContainer.innerHTML = "";
+    var list = document.createElement("div");
+    list.className = "user-list";
+    state.usuarios.forEach(function (u) {
+      list.appendChild(buildUserRow(u));
+    });
+    els.usersListContainer.appendChild(list);
+  }
+
+  function buildUserRow(u) {
+    var div = document.createElement("div");
+    div.className = "user-row";
+
+    var email = document.createElement("div");
+    email.innerHTML = '<div class="field-value"><strong>' + escapeHtml(u.email) + "</strong></div>";
+
+    var perfil = document.createElement("div");
+    perfil.innerHTML = '<div class="field-label">Perfil</div><div class="field-value">' + escapeHtml(u.perfil) + "</div>";
+
+    var locadora = document.createElement("div");
+    locadora.innerHTML = '<div class="field-label">Locadora</div><div class="field-value">' + escapeHtml(u.locadora || "—") + "</div>";
+
+    var actions = document.createElement("div");
+    actions.className = "actions";
+    var removeBtn = document.createElement("button");
+    removeBtn.className = "btn-danger";
+    removeBtn.textContent = "Remover";
+    removeBtn.addEventListener("click", function () {
+      if (!confirm("Remover acesso de " + u.email + "?")) return;
+      removeBtn.disabled = true;
+      callBackend("removerUsuario", { email: u.email })
+        .then(function () {
+          showToast("Usuário removido.");
+          loadUsuarios();
+        })
+        .catch(function (err) {
+          showToast("Erro ao remover: " + err.message, true);
+          removeBtn.disabled = false;
+        });
+    });
+    actions.appendChild(removeBtn);
+
+    div.appendChild(email);
+    div.appendChild(perfil);
+    div.appendChild(locadora);
+    div.appendChild(actions);
+    return div;
+  }
+
+  els.saveUserBtn.addEventListener("click", function () {
+    var email = els.newUserEmail.value.trim();
+    var perfil = els.newUserPerfil.value;
+    var locadora = perfil === "locadora" ? els.newUserLocadora.value : "";
+    if (!email || email.indexOf("@") === -1) {
+      showToast("Informe um email válido.", true);
+      return;
+    }
+    els.saveUserBtn.disabled = true;
+    callBackend("salvarUsuario", { email: email, perfil: perfil, locadora: locadora })
+      .then(function () {
+        showToast("Usuário salvo.");
+        els.newUserEmail.value = "";
+        loadUsuarios();
+      })
+      .catch(function (err) {
+        showToast("Erro ao salvar: " + err.message, true);
+      })
+      .finally(function () {
+        els.saveUserBtn.disabled = false;
+      });
+  });
 
   function escapeHtml(str) {
     return String(str)
@@ -585,8 +723,6 @@
   }
 
   els.refreshBtn.addEventListener("click", loadData);
-
-  initGate();
 })();
 </script>
 </body>
