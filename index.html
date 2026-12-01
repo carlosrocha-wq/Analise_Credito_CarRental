@@ -560,7 +560,7 @@
   function updateCredito(item, newStatus, approveBtn, rejectBtn) {
     approveBtn.disabled = true;
     rejectBtn.disabled = true;
-    var dataAnaliseIso = new Date().toISOString();
+    var dataAnaliseIso = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
     sheetsUpdateCreditDecision(item.rowNumber, item.fornecedor.credito, item.fornecedor.dataAnalise, newStatus, dataAnaliseIso)
       .then(function () {
         item.credito = newStatus;

@@ -135,6 +135,12 @@ function patchPersonById(baseUrl, apiKey, personId, customAttributes) {
     { customAttributes: customAttributes });
 }
 
+/** A Infobip rejeita ISO 8601 com milissegundos; normaliza para "...T00:00:00Z". */
+function normalizeIsoDate(value) {
+  if (value instanceof Date) value = value.toISOString();
+  return String(value || '').replace(/\.\d{1,3}Z$/, 'Z');
+}
+
 // ---------- Infobip -> Planilha ----------
 
 function syncPeopleToSheet(sheet, baseUrl, apiKey, persons) {
@@ -222,7 +228,7 @@ function syncSheetToPeople(sheet, baseUrl, apiKey, driverIdToPerson) {
 
       if (credito && credito !== ultimoSincronizado) {
         attrUpdates['Credito_' + fornecedor] = credito;
-        if (dataAnalise) attrUpdates['Credito_' + fornecedor + '_data_analise'] = dataAnalise;
+        if (dataAnalise) attrUpdates['Credito_' + fornecedor + '_data_analise'] = normalizeIsoDate(dataAnalise);
         syncColsToUpdate.push({ col: cols.sync, value: credito });
       }
     }
