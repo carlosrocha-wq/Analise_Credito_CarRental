@@ -165,14 +165,16 @@ function syncPeopleToSheet(sheet, baseUrl, apiKey, persons) {
 
   var lastRow = Math.max(sheet.getLastRow(), 1);
   var numRows = Math.max(lastRow - 1, 0);
-  var driverIdCol = numRows > 0 ? sheet.getRange(2, COL.DRIVER_ID, numRows, 1).getValues() : [];
+  var idNomeTelCpf = numRows > 0 ? sheet.getRange(2, COL.DRIVER_ID, numRows, COL.CPF).getValues() : [];
   var driverIdToRow = {};
   var firstEmptyRow = lastRow + 1;
-  for (var r = 0; r < driverIdCol.length; r++) {
-    var val = String(driverIdCol[r][0] || '').trim();
-    if (val) {
-      driverIdToRow[val] = r + 2;
-    } else if (firstEmptyRow > lastRow) {
+  for (var r = 0; r < idNomeTelCpf.length; r++) {
+    var row = idNomeTelCpf[r];
+    var driverIdVal = String(row[COL.DRIVER_ID - 1] || '').trim();
+    var isRowEmpty = row.every(function (c) { return String(c || '').trim() === ''; });
+    if (driverIdVal) {
+      driverIdToRow[driverIdVal] = r + 2;
+    } else if (isRowEmpty && firstEmptyRow > lastRow) {
       firstEmptyRow = r + 2;
     }
   }
@@ -196,6 +198,16 @@ function syncPeopleToSheet(sheet, baseUrl, apiKey, persons) {
       driverIdToRow[driverId] = targetRow;
       firstEmptyRow++;
       sheet.getRange(targetRow, COL.DRIVER_ID).setValue(driverId);
+    } else {
+      // Trava de segurança: a linha já existe para este driver_id. Confere
+      // que o Nome na planilha não pertence a outra pessoa antes de escrever.
+      var nomeAtual = String(sheet.getRange(targetRow, COL.NOME).getValue() || '').trim();
+      var nomeNovo = getFullName(person);
+      if (nomeAtual && nomeNovo && nomeAtual !== nomeNovo) {
+        Logger.log('ERRO: linha ' + targetRow + ' tem Nome "' + nomeAtual + '" mas driver_id=' + driverId +
+          ' corresponde a "' + nomeNovo + '". Pulando para não sobrescrever dados de outra pessoa.');
+        continue;
+      }
     }
 
     sheet.getRange(targetRow, COL.NOME).setValue(getFullName(person));
