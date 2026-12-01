@@ -314,12 +314,13 @@ function doPost(e) {
   var result;
   try {
     var req = JSON.parse(e.postData.contents);
-    if (req.action === 'login') {
-      result = loginAction(req);
+    var email = getEmailFromAccessToken(req.accessToken);
+    if (!email) {
+      result = { error: 'Token inválido ou expirado. Faça login novamente.' };
     } else {
-      var usuario = getUsuarioFromSessionToken(req.sessionToken);
+      var usuario = findUsuarioByEmail(email);
       if (!usuario) {
-        result = { error: 'Sessão inválida ou expirada. Faça login novamente.' };
+        result = { error: 'Seu email (' + email + ') não está cadastrado. Peça acesso a um administrador.' };
       } else {
         result = routeAction(req.action, req, usuario);
       }
@@ -342,8 +343,6 @@ function routeAction(action, req, usuario) {
       return salvarUsuarioAction(req, usuario);
     case 'removerUsuario':
       return removerUsuarioAction(req, usuario);
-    case 'trocarSenha':
-      return trocarSenhaAction(req, usuario);
     default:
       return { error: 'Ação desconhecida: ' + action };
   }
@@ -353,88 +352,21 @@ function publicUsuario(usuario) {
   return { email: usuario.email, perfil: usuario.perfil, locadora: usuario.locadora };
 }
 
-// ---------- Hash de senha (SHA-256 + salt, com iterações) ----------
-
-var HASH_ITERATIONS = 2000;
-
-function gerarSalt() {
-  var bytes = [];
-  for (var i = 0; i < 16; i++) bytes.push(Math.floor(Math.random() * 256));
-  return bytes.map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('');
-}
-
-function hashSenha(senha, salt) {
-  var value = salt + ':' + senha;
-  for (var i = 0; i < HASH_ITERATIONS; i++) {
-    var digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, value, Utilities.Charset.UTF_8);
-    value = digest.map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('');
-  }
-  return value;
-}
-
-// ---------- Login e sessões ----------
-
-var SESSION_TTL_MS = 8 * 60 * 60 * 1000; // 8 horas
-
-function loginAction(req) {
-  var email = String(req.email || '').trim().toLowerCase();
-  var senha = String(req.senha || '');
-  if (!email || !senha) return { error: 'Informe email e senha.' };
-
-  var usuario = findUsuarioByEmail(email);
-  if (!usuario || !usuario.senhaHash || !usuario.senhaSalt) {
-    return { error: 'Email ou senha inválidos.' };
-  }
-  var hash = hashSenha(senha, usuario.senhaSalt);
-  if (hash !== usuario.senhaHash) {
-    return { error: 'Email ou senha inválidos.' };
-  }
-
-  var token = Utilities.getUuid();
-  var cache = CacheService.getScriptCache();
-  cache.put('session:' + token, email, SESSION_TTL_MS / 1000);
-
-  return { sessionToken: token, usuario: publicUsuario(usuario) };
-}
-
-function getUsuarioFromSessionToken(token) {
-  if (!token) return null;
-  var cache = CacheService.getScriptCache();
-  var email = cache.get('session:' + token);
-  if (!email) return null;
-  return findUsuarioByEmail(email);
-}
-
-function trocarSenhaAction(req, usuario) {
-  var senhaAtual = String(req.senhaAtual || '');
-  var novaSenha = String(req.novaSenha || '');
-  if (novaSenha.length < 8) return { error: 'A nova senha precisa ter ao menos 8 caracteres.' };
-
-  var hashAtual = hashSenha(senhaAtual, usuario.senhaSalt);
-  if (hashAtual !== usuario.senhaHash) return { error: 'Senha atual incorreta.' };
-
-  definirSenha(usuario.email, novaSenha);
-  return { ok: true };
-}
-
-/** Grava um novo hash+salt para o email informado (usado por admin e troca de senha). */
-function definirSenha(email, novaSenha) {
-  var sheet = getUsersSheet();
-  var usuarios = listUsuarios();
-  var salt = gerarSalt();
-  var hash = hashSenha(novaSenha, salt);
-  for (var i = 0; i < usuarios.length; i++) {
-    if (usuarios[i].email === email) {
-      sheet.getRange(usuarios[i].rowNumber, USERS_COL.SENHA_HASH, 1, 2).setValues([[hash, salt]]);
-      return true;
-    }
-  }
-  return false;
+/** Valida o access token do Google e devolve o email, ou null se inválido. */
+function getEmailFromAccessToken(accessToken) {
+  if (!accessToken) return null;
+  var resp = UrlFetchApp.fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+    headers: { Authorization: 'Bearer ' + accessToken },
+    muteHttpExceptions: true
+  });
+  if (resp.getResponseCode() !== 200) return null;
+  var info = JSON.parse(resp.getContentText());
+  return info.email ? String(info.email).toLowerCase().trim() : null;
 }
 
 // ---------- Aba Usuarios ----------
 
-var USERS_COL = { EMAIL: 1, PERFIL: 2, LOCADORA: 3, SENHA_HASH: 4, SENHA_SALT: 5 };
+var USERS_COL = { EMAIL: 1, PERFIL: 2, LOCADORA: 3 };
 
 function getUsersSheet() {
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(USERS_SHEET_NAME);
@@ -446,7 +378,7 @@ function listUsuarios() {
   var sheet = getUsersSheet();
   var lastRow = sheet.getLastRow();
   if (lastRow < 2) return [];
-  var data = sheet.getRange(2, 1, lastRow - 1, 5).getValues();
+  var data = sheet.getRange(2, 1, lastRow - 1, 3).getValues();
   var usuarios = [];
   for (var i = 0; i < data.length; i++) {
     var email = String(data[i][USERS_COL.EMAIL - 1] || '').trim();
@@ -455,9 +387,7 @@ function listUsuarios() {
       rowNumber: i + 2,
       email: email.toLowerCase(),
       perfil: String(data[i][USERS_COL.PERFIL - 1] || '').trim(),
-      locadora: String(data[i][USERS_COL.LOCADORA - 1] || '').trim(),
-      senhaHash: String(data[i][USERS_COL.SENHA_HASH - 1] || '').trim(),
-      senhaSalt: String(data[i][USERS_COL.SENHA_SALT - 1] || '').trim()
+      locadora: String(data[i][USERS_COL.LOCADORA - 1] || '').trim()
     });
   }
   return usuarios;
@@ -589,15 +519,6 @@ function salvarUsuarioAction(req, usuario) {
   } else {
     sheet.appendRow([email, perfil, locadora]);
   }
-
-  // Senha opcional nesta chamada: ao criar um usuário novo sem senha, ele
-  // fica sem acesso até o administrador definir uma (ou o próprio usuário,
-  // via fluxo de "esqueci minha senha", que não existe ainda neste sistema).
-  if (req.novaSenha) {
-    if (String(req.novaSenha).length < 8) return { error: 'A senha precisa ter ao menos 8 caracteres.' };
-    definirSenha(email, String(req.novaSenha));
-  }
-
   return { ok: true };
 }
 
