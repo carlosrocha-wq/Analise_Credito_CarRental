@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Análise de Crédito - BR22</title>
+<title>Análise de Crédito - Locadoras</title>
 <meta name="robots" content="noindex, nofollow" />
 <style>
   :root {
@@ -215,7 +215,7 @@
 
 <div id="gate" class="wrap">
   <div class="card">
-    <h1>Análise de Crédito — BR22</h1>
+    <h1>Análise de Crédito — Locadoras</h1>
     <p class="subtitle">Acesso restrito ao time autorizado.</p>
     <div class="gate-field">
       <label for="passwordInput">Senha de acesso</label>
@@ -229,8 +229,8 @@
 <div id="app" class="wrap hidden">
   <header>
     <div>
-      <h1>Análise de Crédito — BR22</h1>
-      <div class="subtitle">Aba "Analise Infobip - BR22" · atualizado automaticamente ao salvar</div>
+      <h1>Análise de Crédito — Locadoras</h1>
+      <div class="subtitle">Aba "Base_credito" · Nexovia, Seteloc e BR22</div>
     </div>
     <div class="user-bar">
       <span id="userEmail"></span>
@@ -267,23 +267,28 @@
   var CONFIG = {
     CLIENT_ID: "230871495445-rip2m3qufj48ingvf1bu513svgebflrq.apps.googleusercontent.com",
     SPREADSHEET_ID: "1MXzhU80Za5SUaok_GCvqY8G2c-H9SH3IqW36m9cscpQ",
-    SHEET_NAME: "Analise Infobip - BR22",
+    SHEET_NAME: "Base_credito",
     ACCESS_PASSWORD: "wXiYkwDKMwmGQC",
-    // Status usados para destacar "enviado para análise" vs decisão já tomada
-    STATUS_PENDING_VALUES: ["Enviado para análise", "Enviado para analise", "Em análise", "Em analise"],
     STATUS_APPROVED: "Aprovado",
     STATUS_REJECTED: "Reprovado"
   };
   // ================================================================
 
   var SCOPES = "https://www.googleapis.com/auth/spreadsheets";
-  var RANGE_READ = "'" + CONFIG.SHEET_NAME + "'!A1:H1000";
+  var RANGE_READ = "'" + CONFIG.SHEET_NAME + "'!A1:P1000";
+
+  // Colunas da aba Base_credito (0-based, igual ordem das colunas A..P)
+  var COLS = { DRIVER_ID: 0, NOME: 1, TELEFONE: 2, CPF: 3 };
+  var FORNECEDORES = [
+    { nome: "Nexovia", dataEnvio: 4, credito: 5, dataAnalise: 6 },
+    { nome: "Seteloc", dataEnvio: 7, credito: 8, dataAnalise: 9 },
+    { nome: "BR22", dataEnvio: 10, credito: 11, dataAnalise: 12 }
+  ];
 
   var state = {
     accessToken: null,
     tokenClient: null,
-    rows: [],       // dados já carregados (sem cabeçalho), cada item: {rowIndex, dataEnvio, nome, telefone, cpf, cpfAjustado, bdResponsavel, status, agendamento}
-    headerCols: 8
+    items: [] // uma entrada por motorista+fornecedor pendente ou já decidido
   };
 
   var els = {
@@ -395,8 +400,9 @@
       .then(handleApiResponse);
   }
 
-  function sheetsUpdateRow(rowNumber, values) {
-    var range = "'" + CONFIG.SHEET_NAME + "'!A" + rowNumber + ":H" + rowNumber;
+  function sheetsUpdateCreditDecision(rowNumber, creditoCol, dataAnaliseCol, newStatus, dataAnaliseIso) {
+    var colLetter = function (idx) { return String.fromCharCode(65 + idx); }; // 0-based -> A, B, C...
+    var range = "'" + CONFIG.SHEET_NAME + "'!" + colLetter(creditoCol) + rowNumber + ":" + colLetter(dataAnaliseCol) + rowNumber;
     var url = "https://sheets.googleapis.com/v4/spreadsheets/" + CONFIG.SPREADSHEET_ID +
       "/values/" + encodeURIComponent(range) + "?valueInputOption=USER_ENTERED";
     return fetch(url, {
@@ -405,7 +411,7 @@
         Authorization: "Bearer " + state.accessToken,
         "Content-Type": "application/json"
       },
-      body: JSON.stringify({ range: range, majorDimension: "ROWS", values: [values] })
+      body: JSON.stringify({ range: range, majorDimension: "ROWS", values: [[newStatus, dataAnaliseIso]] })
     }).then(handleApiResponse);
   }
 
@@ -428,23 +434,30 @@
     sheetsGet(RANGE_READ)
       .then(function (data) {
         var values = data.values || [];
-        var header = values[0] || [];
         var body = values.slice(1);
-        state.rows = body.map(function (r, idx) {
-          return {
-            rowNumber: idx + 2, // +1 cabeçalho, +1 índice->linha
-            dataEnvio: r[0] || "",
-            nome: r[1] || "",
-            telefone: r[2] || "",
-            cpf: r[3] || "",
-            cpfAjustado: r[4] || "",
-            bdResponsavel: r[5] || "",
-            status: r[6] || "",
-            agendamento: r[7] || ""
-          };
-        }).filter(function (row) {
-          return row.nome.trim() !== "";
+        var items = [];
+        body.forEach(function (r, idx) {
+          var driverId = r[COLS.DRIVER_ID] || "";
+          var nome = r[COLS.NOME] || "";
+          if (!driverId && !nome) return; // linha vazia
+          var rowNumber = idx + 2;
+          FORNECEDORES.forEach(function (f) {
+            var dataEnvio = r[f.dataEnvio] || "";
+            if (!dataEnvio) return; // este fornecedor não foi enviado para este motorista
+            items.push({
+              rowNumber: rowNumber,
+              driverId: driverId,
+              nome: nome,
+              telefone: r[COLS.TELEFONE] || "",
+              cpf: r[COLS.CPF] || "",
+              fornecedor: f,
+              dataEnvio: dataEnvio,
+              credito: r[f.credito] || "",
+              dataAnalise: r[f.dataAnalise] || ""
+            });
+          });
         });
+        state.items = items;
         renderList();
       })
       .catch(function (err) {
@@ -453,16 +466,14 @@
       });
   }
 
-  function isPending(status) {
-    var s = (status || "").trim().toLowerCase();
-    return CONFIG.STATUS_PENDING_VALUES.some(function (v) { return v.toLowerCase() === s; });
+  function isPending(item) {
+    return !item.credito.trim();
   }
 
   function parseDateForSort(str) {
     if (!str) return Infinity; // sem data vai para o fim
     var t = Date.parse(str);
     if (!isNaN(t)) return t;
-    // tenta formato dd/mm/yyyy hh:mm:ss
     var m = str.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
     if (m) {
       return new Date(m[3], m[2] - 1, m[1], m[4] || 0, m[5] || 0, m[6] || 0).getTime();
@@ -471,17 +482,17 @@
   }
 
   function renderList() {
-    var pending = state.rows.filter(function (r) { return isPending(r.status); });
-    var others = state.rows.filter(function (r) { return !isPending(r.status); });
+    var pending = state.items.filter(isPending);
+    var others = state.items.filter(function (i) { return !isPending(i); });
 
     pending.sort(function (a, b) { return parseDateForSort(a.dataEnvio) - parseDateForSort(b.dataEnvio); });
     others.sort(function (a, b) { return parseDateForSort(b.dataEnvio) - parseDateForSort(a.dataEnvio); });
 
     els.pendingCount.textContent = pending.length;
-    els.totalCount.textContent = state.rows.length;
+    els.totalCount.textContent = state.items.length;
 
-    if (!state.rows.length) {
-      els.listContainer.innerHTML = '<div class="empty-state">Nenhum motorista encontrado na planilha.</div>';
+    if (!state.items.length) {
+      els.listContainer.innerHTML = '<div class="empty-state">Nenhuma análise encontrada na planilha.</div>';
       return;
     }
 
@@ -489,39 +500,38 @@
     els.listContainer.innerHTML = "";
     var list = document.createElement("div");
     list.className = "driver-list";
-    ordered.forEach(function (row) {
-      list.appendChild(buildRow(row, isPending(row.status)));
+    ordered.forEach(function (item) {
+      list.appendChild(buildRow(item, isPending(item)));
     });
     els.listContainer.appendChild(list);
   }
 
-  function statusPillClass(status) {
-    var s = (status || "").trim().toLowerCase();
+  function statusPillClass(credito) {
+    var s = (credito || "").trim().toLowerCase();
     if (s === CONFIG.STATUS_APPROVED.toLowerCase()) return "pill-approved";
     if (s === CONFIG.STATUS_REJECTED.toLowerCase()) return "pill-rejected";
-    if (isPending(status)) return "pill-pending";
-    return "pill-other";
+    return "pill-pending";
   }
 
-  function buildRow(row, priority) {
+  function buildRow(item, priority) {
     var div = document.createElement("div");
     div.className = "driver-row" + (priority ? " priority" : "");
 
     var info = document.createElement("div");
     info.innerHTML =
-      '<div class="field-value"><strong>' + escapeHtml(row.nome) + "</strong></div>" +
-      '<div class="meta-row">Enviado em: ' + escapeHtml(row.dataEnvio || "—") + "</div>";
+      '<div class="field-value"><strong>' + escapeHtml(item.nome) + "</strong></div>" +
+      '<div class="meta-row">' + escapeHtml(item.fornecedor.nome) + " · enviado em " + escapeHtml(item.dataEnvio || "—") + "</div>";
 
     var tel = document.createElement("div");
-    tel.innerHTML = '<div class="field-label">Telefone</div><div class="field-value">' + escapeHtml(row.telefone || "—") + "</div>";
+    tel.innerHTML = '<div class="field-label">Telefone</div><div class="field-value">' + escapeHtml(item.telefone || "—") + "</div>";
 
     var cpf = document.createElement("div");
-    cpf.innerHTML = '<div class="field-label">CPF</div><div class="field-value">' + escapeHtml(row.cpf || "—") + "</div>";
+    cpf.innerHTML = '<div class="field-label">CPF</div><div class="field-value">' + escapeHtml(item.cpf || "—") + "</div>";
 
     var status = document.createElement("div");
     var pill = document.createElement("span");
-    pill.className = "status-pill " + statusPillClass(row.status);
-    pill.textContent = row.status || "—";
+    pill.className = "status-pill " + statusPillClass(item.credito);
+    pill.textContent = item.credito || "Aguardando análise";
     status.appendChild(pill);
 
     var actions = document.createElement("div");
@@ -529,12 +539,12 @@
     var approveBtn = document.createElement("button");
     approveBtn.className = "btn-approve";
     approveBtn.textContent = "Aprovar";
-    approveBtn.addEventListener("click", function () { updateStatus(row, CONFIG.STATUS_APPROVED, approveBtn, rejectBtn); });
+    approveBtn.addEventListener("click", function () { updateCredito(item, CONFIG.STATUS_APPROVED, approveBtn, rejectBtn); });
 
     var rejectBtn = document.createElement("button");
     rejectBtn.className = "btn-reject";
     rejectBtn.textContent = "Reprovar";
-    rejectBtn.addEventListener("click", function () { updateStatus(row, CONFIG.STATUS_REJECTED, approveBtn, rejectBtn); });
+    rejectBtn.addEventListener("click", function () { updateCredito(item, CONFIG.STATUS_REJECTED, approveBtn, rejectBtn); });
 
     actions.appendChild(approveBtn);
     actions.appendChild(rejectBtn);
@@ -547,14 +557,15 @@
     return div;
   }
 
-  function updateStatus(row, newStatus, approveBtn, rejectBtn) {
+  function updateCredito(item, newStatus, approveBtn, rejectBtn) {
     approveBtn.disabled = true;
     rejectBtn.disabled = true;
-    var values = [row.dataEnvio, row.nome, row.telefone, row.cpf, row.cpfAjustado, row.bdResponsavel, newStatus, row.agendamento];
-    sheetsUpdateRow(row.rowNumber, values)
+    var dataAnaliseIso = new Date().toISOString();
+    sheetsUpdateCreditDecision(item.rowNumber, item.fornecedor.credito, item.fornecedor.dataAnalise, newStatus, dataAnaliseIso)
       .then(function () {
-        row.status = newStatus;
-        showToast(row.nome + " marcado como " + newStatus + ".");
+        item.credito = newStatus;
+        item.dataAnalise = dataAnaliseIso;
+        showToast(item.nome + " (" + item.fornecedor.nome + ") marcado como " + newStatus + ".");
         renderList();
       })
       .catch(function (err) {
