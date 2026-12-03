@@ -181,6 +181,44 @@
     border-color: var(--warn-border);
     background: var(--warn-bg);
   }
+  .kanban {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 16px;
+    align-items: start;
+  }
+  @media (min-width: 900px) {
+    .kanban { grid-template-columns: 1fr 1fr 1fr; }
+  }
+  .kanban-col {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px;
+    min-height: 120px;
+  }
+  .kanban-col-title {
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .kanban-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px;
+    margin-bottom: 10px;
+  }
+  .kanban-card.priority {
+    border-color: var(--warn-border);
+  }
+  .kanban-card-name { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+  .kanban-card-meta { font-size: 12px; color: var(--text-muted); margin-bottom: 2px; }
+  .kanban-card-actions { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+  .kanban-card-actions button { padding: 6px 10px; font-size: 13px; min-height: 30px; }
   .user-row {
     border: 1px solid var(--border);
     border-radius: 10px;
@@ -190,6 +228,44 @@
     gap: 10px;
     align-items: center;
   }
+  .filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: end;
+    margin-bottom: 16px;
+  }
+  .filter-bar .field { min-width: 150px; }
+  .filter-chip {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    padding: 6px 12px;
+    font-size: 13px;
+    min-height: 32px;
+  }
+  .filter-chip.active {
+    background: var(--accent);
+    color: #fff;
+    border-color: var(--accent);
+  }
+  .stats-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  @media (min-width: 640px) {
+    .stats-grid { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+  }
+  .stat-tile {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+    background: var(--bg);
+  }
+  .stat-tile-label { font-size: 12px; color: var(--text-muted); margin-bottom: 4px; }
+  .stat-tile-value { font-size: 22px; font-weight: 700; }
+  .stat-section-title { font-size: 14px; font-weight: 600; margin: 20px 0 10px; }
   .field-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.03em; }
   .field-value { font-size: 14px; word-break: break-word; }
   .actions { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -283,6 +359,7 @@
 
   <div class="tabs">
     <button class="tab-btn active" id="tabAnalisesBtn">Análises</button>
+    <button class="tab-btn" id="tabGerencialBtn">Gerencial</button>
     <button class="tab-btn hidden" id="tabUsuariosBtn">Gestão de usuários</button>
   </div>
 
@@ -297,6 +374,27 @@
       </div>
     </div>
     <div id="listContainer">
+      <div class="spinner"></div>
+    </div>
+  </div>
+
+  <div id="panelGerencial" class="card hidden">
+    <h2 style="margin-top:0;">Gerencial — SLA e taxa de aprovação</h2>
+    <div class="filter-bar">
+      <button class="filter-chip active" data-periodo="7">Últimos 7 dias</button>
+      <button class="filter-chip" data-periodo="30">Últimos 30 dias</button>
+      <button class="filter-chip" data-periodo="mes">Mês atual</button>
+      <div class="field">
+        <label for="gerencialDe">De</label>
+        <input type="text" id="gerencialDe" placeholder="aaaa-mm-dd" />
+      </div>
+      <div class="field">
+        <label for="gerencialAte">Até</label>
+        <input type="text" id="gerencialAte" placeholder="aaaa-mm-dd" />
+      </div>
+      <button class="btn-secondary" id="gerencialAplicarBtn">Aplicar</button>
+    </div>
+    <div id="gerencialContainer">
       <div class="spinner"></div>
     </div>
   </div>
@@ -347,7 +445,8 @@
   var state = {
     usuario: null,
     items: [],
-    usuarios: []
+    usuarios: [],
+    gerencialPeriodo: "7"
   };
 
   var els = {
@@ -357,14 +456,20 @@
     userEmail: document.getElementById("userEmail"),
     userProfile: document.getElementById("userProfile"),
     tabAnalisesBtn: document.getElementById("tabAnalisesBtn"),
+    tabGerencialBtn: document.getElementById("tabGerencialBtn"),
     tabUsuariosBtn: document.getElementById("tabUsuariosBtn"),
     panelAnalises: document.getElementById("panelAnalises"),
+    panelGerencial: document.getElementById("panelGerencial"),
     panelUsuarios: document.getElementById("panelUsuarios"),
     listContainer: document.getElementById("listContainer"),
     pendingCount: document.getElementById("pendingCount"),
     totalCount: document.getElementById("totalCount"),
     refreshBtn: document.getElementById("refreshBtn"),
     toast: document.getElementById("toast"),
+    gerencialContainer: document.getElementById("gerencialContainer"),
+    gerencialDe: document.getElementById("gerencialDe"),
+    gerencialAte: document.getElementById("gerencialAte"),
+    gerencialAplicarBtn: document.getElementById("gerencialAplicarBtn"),
     newUserEmail: document.getElementById("newUserEmail"),
     newUserPerfil: document.getElementById("newUserPerfil"),
     newUserLocadora: document.getElementById("newUserLocadora"),
@@ -415,17 +520,21 @@
 
   // ---------- Abas ----------
   els.tabAnalisesBtn.addEventListener("click", function () { showTab("analises"); });
+  els.tabGerencialBtn.addEventListener("click", function () { showTab("gerencial"); });
   els.tabUsuariosBtn.addEventListener("click", function () { showTab("usuarios"); });
 
   function showTab(tab) {
     els.tabAnalisesBtn.classList.toggle("active", tab === "analises");
+    els.tabGerencialBtn.classList.toggle("active", tab === "gerencial");
     els.tabUsuariosBtn.classList.toggle("active", tab === "usuarios");
     els.panelAnalises.classList.toggle("hidden", tab !== "analises");
+    els.panelGerencial.classList.toggle("hidden", tab !== "gerencial");
     els.panelUsuarios.classList.toggle("hidden", tab !== "usuarios");
     if (tab === "usuarios") loadUsuarios();
+    if (tab === "gerencial") loadGerencial();
   }
 
-  // ---------- Análises ----------
+  // ---------- Análises (kanban) ----------
   function loadData() {
     els.listContainer.innerHTML = '<div class="spinner"></div>';
     runServer("apiListarAnalises")
@@ -456,61 +565,67 @@
 
   function renderList() {
     var pending = state.items.filter(isPending);
-    var others = state.items.filter(function (i) { return !isPending(i); });
+    var aprovados = state.items.filter(function (i) { return !isPending(i) && String(i.credito).trim() === STATUS_APPROVED; });
+    var reprovados = state.items.filter(function (i) { return !isPending(i) && String(i.credito).trim() === STATUS_REJECTED; });
 
     pending.sort(function (a, b) { return parseDateForSort(a.dataEnvio) - parseDateForSort(b.dataEnvio); });
-    others.sort(function (a, b) { return parseDateForSort(b.dataEnvio) - parseDateForSort(a.dataEnvio); });
+    aprovados.sort(function (a, b) { return parseDateForSort(b.dataAnalise) - parseDateForSort(a.dataAnalise); });
+    reprovados.sort(function (a, b) { return parseDateForSort(b.dataAnalise) - parseDateForSort(a.dataAnalise); });
 
     els.pendingCount.textContent = pending.length;
     els.totalCount.textContent = state.items.length;
 
+    els.listContainer.innerHTML = "";
     if (!state.items.length) {
       els.listContainer.innerHTML = '<div class="empty-state">Nenhuma análise encontrada para o seu perfil.</div>';
       return;
     }
 
-    var ordered = pending.concat(others);
-    els.listContainer.innerHTML = "";
-    var list = document.createElement("div");
-    list.className = "driver-list";
-    ordered.forEach(function (item) {
-      list.appendChild(buildRow(item, isPending(item)));
-    });
-    els.listContainer.appendChild(list);
+    var kanban = document.createElement("div");
+    kanban.className = "kanban";
+    kanban.appendChild(buildKanbanCol("Em análise", pending, true));
+    kanban.appendChild(buildKanbanCol("Aprovado", aprovados, false));
+    kanban.appendChild(buildKanbanCol("Reprovado", reprovados, false));
+    els.listContainer.appendChild(kanban);
   }
 
-  function statusPillClass(credito) {
-    var s = (credito || "").trim().toLowerCase();
-    if (s === STATUS_APPROVED.toLowerCase()) return "pill-approved";
-    if (s === STATUS_REJECTED.toLowerCase()) return "pill-rejected";
-    return "pill-pending";
+  function buildKanbanCol(titulo, items, podeDecidir) {
+    var col = document.createElement("div");
+    col.className = "kanban-col";
+    col.innerHTML = '<div class="kanban-col-title"><span>' + escapeHtml(titulo) + '</span><span>' + items.length + '</span></div>';
+    if (!items.length) {
+      var empty = document.createElement("div");
+      empty.className = "empty-state";
+      empty.textContent = "Nenhum item.";
+      col.appendChild(empty);
+    } else {
+      items.forEach(function (item) {
+        col.appendChild(buildKanbanCard(item, podeDecidir));
+      });
+    }
+    return col;
   }
 
-  function buildRow(item, priority) {
-    var div = document.createElement("div");
-    div.className = "driver-row" + (priority ? " priority" : "");
+  function buildKanbanCard(item, podeDecidir) {
+    var card = document.createElement("div");
+    card.className = "kanban-card" + (podeDecidir ? " priority" : "");
 
-    var info = document.createElement("div");
-    info.innerHTML =
-      '<div class="field-value"><strong>' + escapeHtml(item.nome) + "</strong></div>" +
-      '<div class="meta-row">' + escapeHtml(item.fornecedor) + " · enviado em " + escapeHtml(item.dataEnvio || "—") + "</div>";
+    var html = '<div class="kanban-card-name">' + escapeHtml(item.nome) + '</div>' +
+      '<div class="kanban-card-meta">' + escapeHtml(item.fornecedor) + ' · enviado em ' + escapeHtml(item.dataEnvio || "—") + '</div>' +
+      '<div class="kanban-card-meta">Telefone: ' + escapeHtml(item.telefone || "—") + '</div>' +
+      '<div class="kanban-card-meta">CPF: ' + escapeHtml(item.cpf || "—") + '</div>';
+    if (!podeDecidir && item.aprovador) {
+      html += '<div class="kanban-card-meta">Analisado por: ' + escapeHtml(item.aprovador) + '</div>';
+    }
+    if (!podeDecidir && item.dataAnalise) {
+      html += '<div class="kanban-card-meta">Em: ' + escapeHtml(item.dataAnalise) + '</div>';
+    }
+    card.innerHTML = html;
 
-    var tel = document.createElement("div");
-    tel.innerHTML = '<div class="field-label">Telefone</div><div class="field-value">' + escapeHtml(item.telefone || "—") + "</div>";
+    if (podeDecidir && state.usuario.perfil !== "consultor99") {
+      var actions = document.createElement("div");
+      actions.className = "kanban-card-actions";
 
-    var cpf = document.createElement("div");
-    cpf.innerHTML = '<div class="field-label">CPF</div><div class="field-value">' + escapeHtml(item.cpf || "—") + "</div>";
-
-    var status = document.createElement("div");
-    var pill = document.createElement("span");
-    pill.className = "status-pill " + statusPillClass(item.credito);
-    pill.textContent = item.credito || "Aguardando análise";
-    status.appendChild(pill);
-
-    var actions = document.createElement("div");
-    actions.className = "actions";
-
-    if (state.usuario.perfil !== "consultor99") {
       var approveBtn = document.createElement("button");
       approveBtn.className = "btn-approve";
       approveBtn.textContent = "Aprovar";
@@ -523,14 +638,10 @@
 
       actions.appendChild(approveBtn);
       actions.appendChild(rejectBtn);
+      card.appendChild(actions);
     }
 
-    div.appendChild(info);
-    div.appendChild(tel);
-    div.appendChild(cpf);
-    div.appendChild(status);
-    div.appendChild(actions);
-    return div;
+    return card;
   }
 
   function updateCredito(item, newStatus, approveBtn, rejectBtn) {
@@ -540,6 +651,7 @@
       .then(function (data) {
         item.credito = data.credito;
         item.dataAnalise = data.dataAnalise;
+        item.aprovador = data.aprovador;
         showToast(item.nome + " (" + item.fornecedor + ") marcado como " + newStatus + ".");
         renderList();
       })
@@ -548,6 +660,92 @@
         approveBtn.disabled = false;
         rejectBtn.disabled = false;
       });
+  }
+
+  // ---------- Gerencial ----------
+  var filterChips = document.querySelectorAll(".filter-chip");
+  filterChips.forEach(function (chip) {
+    chip.addEventListener("click", function () {
+      filterChips.forEach(function (c) { c.classList.remove("active"); });
+      chip.classList.add("active");
+      state.gerencialPeriodo = chip.getAttribute("data-periodo");
+      els.gerencialDe.value = "";
+      els.gerencialAte.value = "";
+      loadGerencial();
+    });
+  });
+
+  els.gerencialAplicarBtn.addEventListener("click", function () {
+    filterChips.forEach(function (c) { c.classList.remove("active"); });
+    state.gerencialPeriodo = null;
+    loadGerencial();
+  });
+
+  function calcularPeriodo() {
+    if (els.gerencialDe.value || els.gerencialAte.value) {
+      return { dataInicio: els.gerencialDe.value || null, dataFim: els.gerencialAte.value || null };
+    }
+    var hoje = new Date();
+    var fim = hoje.toISOString().slice(0, 10);
+    if (state.gerencialPeriodo === "mes") {
+      var inicioMes = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
+      return { dataInicio: inicioMes.toISOString().slice(0, 10), dataFim: fim };
+    }
+    var dias = parseInt(state.gerencialPeriodo, 10) || 7;
+    var inicio = new Date(hoje.getTime() - dias * 86400000);
+    return { dataInicio: inicio.toISOString().slice(0, 10), dataFim: fim };
+  }
+
+  function loadGerencial() {
+    els.gerencialContainer.innerHTML = '<div class="spinner"></div>';
+    var periodo = calcularPeriodo();
+    runServer("apiListarGerencial", periodo)
+      .then(renderGerencial)
+      .catch(function (err) {
+        els.gerencialContainer.innerHTML = '<div class="empty-state">Erro ao carregar dados: ' + escapeHtml(err.message) + '</div>';
+        showToast(err.message, true);
+      });
+  }
+
+  function formatPct(v) { return v === null || v === undefined ? "—" : (v * 100).toFixed(0) + "%"; }
+  function formatHoras(v) { return v === null || v === undefined ? "—" : v.toFixed(1) + "h"; }
+
+  function renderGerencial(data) {
+    els.gerencialContainer.innerHTML = "";
+
+    var geralTitle = document.createElement("div");
+    geralTitle.className = "stat-section-title";
+    geralTitle.textContent = "Geral";
+    els.gerencialContainer.appendChild(geralTitle);
+    els.gerencialContainer.appendChild(buildStatsGrid(data.geral));
+
+    Object.keys(data.porFornecedor || {}).forEach(function (fornecedor) {
+      var title = document.createElement("div");
+      title.className = "stat-section-title";
+      title.textContent = fornecedor;
+      els.gerencialContainer.appendChild(title);
+      els.gerencialContainer.appendChild(buildStatsGrid(data.porFornecedor[fornecedor]));
+    });
+  }
+
+  function buildStatsGrid(stats) {
+    var grid = document.createElement("div");
+    grid.className = "stats-grid";
+    var tiles = [
+      ["Taxa de aprovação", formatPct(stats.taxaAprovacao)],
+      ["Aprovados", stats.aprovados],
+      ["Decididos", stats.decididos],
+      ["Pendentes", stats.pendentes],
+      ["SLA médio", formatHoras(stats.slaMedioHoras)],
+      ["SLA mediana", formatHoras(stats.slaMedianaHoras)]
+    ];
+    tiles.forEach(function (t) {
+      var tile = document.createElement("div");
+      tile.className = "stat-tile";
+      tile.innerHTML = '<div class="stat-tile-label">' + escapeHtml(t[0]) + '</div><div class="stat-tile-value">' + escapeHtml(String(t[1])) + '</div>';
+      grid.appendChild(tile);
+    });
+    return grid;
   }
 
   // ---------- Gestão de usuários ----------

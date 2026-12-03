@@ -39,13 +39,18 @@ var COL = {
   BR22_DATA_ANALISE: 13,
   NEXOVIA_SYNC: 14,
   SETELOC_SYNC: 15,
-  BR22_SYNC: 16
+  BR22_SYNC: 16,
+  NEXOVIA_APROVADOR: 17,
+  SETELOC_APROVADOR: 18,
+  BR22_APROVADOR: 19
 };
 
+var LAST_COL = COL.BR22_APROVADOR;
+
 var FORNECEDOR_COLS = {
-  Nexovia: { dataEnvio: COL.NEXOVIA_DATA_ENVIO, credito: COL.NEXOVIA_CREDITO, dataAnalise: COL.NEXOVIA_DATA_ANALISE, sync: COL.NEXOVIA_SYNC },
-  Seteloc: { dataEnvio: COL.SETELOC_DATA_ENVIO, credito: COL.SETELOC_CREDITO, dataAnalise: COL.SETELOC_DATA_ANALISE, sync: COL.SETELOC_SYNC },
-  BR22: { dataEnvio: COL.BR22_DATA_ENVIO, credito: COL.BR22_CREDITO, dataAnalise: COL.BR22_DATA_ANALISE, sync: COL.BR22_SYNC }
+  Nexovia: { dataEnvio: COL.NEXOVIA_DATA_ENVIO, credito: COL.NEXOVIA_CREDITO, dataAnalise: COL.NEXOVIA_DATA_ANALISE, sync: COL.NEXOVIA_SYNC, aprovador: COL.NEXOVIA_APROVADOR },
+  Seteloc: { dataEnvio: COL.SETELOC_DATA_ENVIO, credito: COL.SETELOC_CREDITO, dataAnalise: COL.SETELOC_DATA_ANALISE, sync: COL.SETELOC_SYNC, aprovador: COL.SETELOC_APROVADOR },
+  BR22: { dataEnvio: COL.BR22_DATA_ENVIO, credito: COL.BR22_CREDITO, dataAnalise: COL.BR22_DATA_ANALISE, sync: COL.BR22_SYNC, aprovador: COL.BR22_APROVADOR }
 };
 
 function runSync() {
@@ -240,7 +245,7 @@ function syncSheetToPeople(sheet, baseUrl, apiKey, driverIdToPerson) {
   var lastRow = sheet.getLastRow();
   if (lastRow < 2) return;
   var numRows = lastRow - 1;
-  var data = sheet.getRange(2, 1, numRows, COL.BR22_SYNC).getValues();
+  var data = sheet.getRange(2, 1, numRows, LAST_COL).getValues();
 
   for (var r = 0; r < data.length; r++) {
     var row = data[r];
@@ -255,11 +260,13 @@ function syncSheetToPeople(sheet, baseUrl, apiKey, driverIdToPerson) {
       var cols = FORNECEDOR_COLS[fornecedor];
       var credito = String(row[cols.credito - 1] || '').trim();
       var dataAnalise = row[cols.dataAnalise - 1];
+      var aprovador = String(row[cols.aprovador - 1] || '').trim();
       var ultimoSincronizado = String(row[cols.sync - 1] || '').trim();
 
       if (credito && credito !== ultimoSincronizado) {
         attrUpdates['Credito_' + fornecedor] = credito;
         if (dataAnalise) attrUpdates['Credito_' + fornecedor + '_data_analise'] = normalizeIsoDate(dataAnalise);
+        if (aprovador) attrUpdates['Credito_' + fornecedor + '_aprovador'] = aprovador;
         syncColsToUpdate.push({ col: cols.sync, value: credito });
       }
     }
@@ -363,6 +370,11 @@ function apiRemoverUsuario(req) {
   return removerUsuarioAction(req, usuario);
 }
 
+function apiListarGerencial(req) {
+  var usuario = getUsuarioAtual_();
+  return listarGerencial(req, usuario);
+}
+
 function publicUsuario(usuario) {
   return { email: usuario.email, perfil: usuario.perfil, locadora: usuario.locadora };
 }
@@ -415,7 +427,7 @@ function listarAnalises(usuario) {
   var sheet = getSheet();
   var lastRow = sheet.getLastRow();
   if (lastRow < 2) return [];
-  var data = sheet.getRange(2, 1, lastRow - 1, COL.BR22_SYNC).getValues();
+  var data = sheet.getRange(2, 1, lastRow - 1, LAST_COL).getValues();
 
   var fornecedoresVisiveis = fornecedoresVisiveisPara(usuario);
   var items = [];
@@ -441,7 +453,8 @@ function listarAnalises(usuario) {
         fornecedor: fornecedor,
         dataEnvio: dataEnvio,
         credito: row[cols.credito - 1] || '',
-        dataAnalise: row[cols.dataAnalise - 1] || ''
+        dataAnalise: row[cols.dataAnalise - 1] || '',
+        aprovador: row[cols.aprovador - 1] || ''
       });
     }
   }
@@ -484,10 +497,10 @@ function definirCredito(req, usuario) {
   }
 
   var dataAnaliseIso = normalizeIsoDate(new Date());
-  var range = sheet.getRange(rowNumber, cols.credito, 1, 2);
-  range.setValues([[req.novoStatus, dataAnaliseIso]]);
+  sheet.getRange(rowNumber, cols.credito, 1, 2).setValues([[req.novoStatus, dataAnaliseIso]]);
+  sheet.getRange(rowNumber, cols.aprovador).setValue(usuario.email);
 
-  return { ok: true, credito: req.novoStatus, dataAnalise: dataAnaliseIso };
+  return { ok: true, credito: req.novoStatus, dataAnalise: dataAnaliseIso, aprovador: usuario.email };
 }
 
 // ---------- Endpoints de gestão de usuários (só administrador) ----------
@@ -539,4 +552,96 @@ function removerUsuarioAction(req, usuario) {
     }
   }
   return { error: 'Usuário não encontrado.' };
+}
+
+// ---------- Aba gerencial: SLA e taxa de aprovação ----------
+
+/**
+ * Agrega decisões (Aprovado/Reprovado) dentro de [dataInicio, dataFim],
+ * filtrando por fornecedores visíveis ao perfil do usuário. O período é
+ * aplicado sobre a Data de Envio de cada análise.
+ */
+function listarGerencial(req, usuario) {
+  var sheet = getSheet();
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return { porFornecedor: {}, geral: statsVazio() };
+  var data = sheet.getRange(2, 1, lastRow - 1, LAST_COL).getValues();
+
+  var dataInicio = req.dataInicio ? new Date(req.dataInicio) : null;
+  var dataFim = req.dataFim ? new Date(req.dataFim) : null;
+  if (dataFim) dataFim.setHours(23, 59, 59, 999);
+
+  var fornecedoresVisiveis = fornecedoresVisiveisPara(usuario);
+  var porFornecedor = {};
+  fornecedoresVisiveis.forEach(function (f) { porFornecedor[f] = { horasList: [], aprovados: 0, decididos: 0, pendentes: 0 }; });
+  var geral = { horasList: [], aprovados: 0, decididos: 0, pendentes: 0 };
+
+  for (var r = 0; r < data.length; r++) {
+    var row = data[r];
+    for (var f = 0; f < FORNECEDORES.length; f++) {
+      var fornecedor = FORNECEDORES[f];
+      if (fornecedoresVisiveis.indexOf(fornecedor) === -1) continue;
+      var cols = FORNECEDOR_COLS[fornecedor];
+      var dataEnvioVal = row[cols.dataEnvio - 1];
+      if (!dataEnvioVal) continue;
+
+      var dataEnvio = new Date(dataEnvioVal);
+      if (isNaN(dataEnvio.getTime())) continue;
+      if (dataInicio && dataEnvio < dataInicio) continue;
+      if (dataFim && dataEnvio > dataFim) continue;
+
+      var credito = String(row[cols.credito - 1] || '').trim();
+      var dataAnaliseVal = row[cols.dataAnalise - 1];
+      var bucket = porFornecedor[fornecedor];
+
+      if (!credito) {
+        bucket.pendentes++;
+        geral.pendentes++;
+        continue;
+      }
+
+      bucket.decididos++;
+      geral.decididos++;
+      if (credito === 'Aprovado') { bucket.aprovados++; geral.aprovados++; }
+
+      if (dataAnaliseVal) {
+        var dataAnalise = new Date(dataAnaliseVal);
+        if (!isNaN(dataAnalise.getTime())) {
+          var horas = (dataAnalise.getTime() - dataEnvio.getTime()) / 3600000;
+          if (horas >= 0) {
+            bucket.horasList.push(horas);
+            geral.horasList.push(horas);
+          }
+        }
+      }
+    }
+  }
+
+  var resultado = { porFornecedor: {}, geral: resumoStats(geral) };
+  fornecedoresVisiveis.forEach(function (f) {
+    resultado.porFornecedor[f] = resumoStats(porFornecedor[f]);
+  });
+  return resultado;
+}
+
+function statsVazio() {
+  return { aprovados: 0, decididos: 0, pendentes: 0, taxaAprovacao: null, slaMedioHoras: null, slaMedianaHoras: null };
+}
+
+function resumoStats(bucket) {
+  var horas = bucket.horasList.slice().sort(function (a, b) { return a - b; });
+  var media = horas.length ? horas.reduce(function (a, b) { return a + b; }, 0) / horas.length : null;
+  var mediana = null;
+  if (horas.length) {
+    var mid = Math.floor(horas.length / 2);
+    mediana = horas.length % 2 === 0 ? (horas[mid - 1] + horas[mid]) / 2 : horas[mid];
+  }
+  return {
+    aprovados: bucket.aprovados,
+    decididos: bucket.decididos,
+    pendentes: bucket.pendentes,
+    taxaAprovacao: bucket.decididos ? bucket.aprovados / bucket.decididos : null,
+    slaMedioHoras: media,
+    slaMedianaHoras: mediana
+  };
 }
