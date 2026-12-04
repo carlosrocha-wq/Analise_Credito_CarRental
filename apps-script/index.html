@@ -844,15 +844,17 @@
     if (els.gerencialDe.value || els.gerencialAte.value) {
       return { dataInicio: els.gerencialDe.value || null, dataFim: els.gerencialAte.value || null };
     }
-    var hoje = new Date();
-    var fim = hoje.toISOString().slice(0, 10);
+    // Usa timestamp UTC completo (não só a data) para o backend não precisar
+    // adivinhar o fim do dia num fuso que pode nem ser o do servidor Apps Script.
+    var agora = new Date();
+    var fim = agora.toISOString();
     if (state.gerencialPeriodo === "mes") {
-      var inicioMes = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
-      return { dataInicio: inicioMes.toISOString().slice(0, 10), dataFim: fim };
+      var inicioMes = new Date(agora.getFullYear(), agora.getMonth(), 1);
+      return { dataInicio: inicioMes.toISOString(), dataFim: fim };
     }
     var dias = parseInt(state.gerencialPeriodo, 10) || 7;
-    var inicio = new Date(hoje.getTime() - dias * 86400000);
-    return { dataInicio: inicio.toISOString().slice(0, 10), dataFim: fim };
+    var inicio = new Date(agora.getTime() - dias * 86400000);
+    return { dataInicio: inicio.toISOString(), dataFim: fim };
   }
 
   function loadGerencial() {

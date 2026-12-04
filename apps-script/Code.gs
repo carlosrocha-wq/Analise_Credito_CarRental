@@ -758,14 +758,22 @@ function listarGerencial(req, usuario) {
   if (lastRow < 2) return { porFornecedor: {}, geral: statsVazio() };
   var data = sheet.getRange(2, 1, lastRow - 1, LAST_COL).getValues();
 
-  var dataInicio = req.dataInicio ? new Date(req.dataInicio) : null;
-  var dataFim = req.dataFim ? new Date(req.dataFim) : null;
-  if (dataFim) dataFim.setHours(23, 59, 59, 999);
+  // dataInicio/dataFim chegam como timestamp ISO completo (preferido, calculado
+  // em UTC no navegador) ou como "aaaa-mm-dd" (filtro manual De/Até). No segundo
+  // caso, completa o horário em UTC explicitamente — nunca via setHours(), que
+  // usa o fuso do runtime do Apps Script e pode cortar o próprio dia corrente.
+  var dataInicio = req.dataInicio ? parseLimiteData(req.dataInicio, false) : null;
+  var dataFim = req.dataFim ? parseLimiteData(req.dataFim, true) : null;
+  Logger.log('listarGerencial: req.dataInicio=' + req.dataInicio + ' req.dataFim=' + req.dataFim +
+    ' | parsed dataInicio=' + (dataInicio ? dataInicio.toISOString() : 'null') +
+    ' dataFim=' + (dataFim ? dataFim.toISOString() : 'null') +
+    ' | usuario.perfil=' + usuario.perfil + ' usuario.locadora=' + usuario.locadora);
 
   var fornecedoresVisiveis = fornecedoresVisiveisPara(usuario);
   var porFornecedor = {};
   fornecedoresVisiveis.forEach(function (f) { porFornecedor[f] = { horasList: [], aprovados: 0, decididos: 0, pendentes: 0 }; });
   var geral = { horasList: [], aprovados: 0, decididos: 0, pendentes: 0 };
+  Logger.log('listarGerencial: linhas na planilha=' + data.length + ' fornecedoresVisiveis=' + JSON.stringify(fornecedoresVisiveis));
 
   for (var r = 0; r < data.length; r++) {
     var row = data[r];
@@ -812,7 +820,24 @@ function listarGerencial(req, usuario) {
   fornecedoresVisiveis.forEach(function (f) {
     resultado.porFornecedor[f] = resumoStats(porFornecedor[f]);
   });
+  Logger.log('listarGerencial: resultado=' + JSON.stringify(resultado));
   return resultado;
+}
+
+/**
+ * Interpreta um limite de período vindo do HTML. Aceita timestamp ISO
+ * completo (ex: "2026-12-04T18:30:00.000Z") usado sem modificação, ou
+ * "aaaa-mm-dd" (filtro manual), completado em UTC explícito — nunca via
+ * setHours()/setDate(), que usam o fuso do runtime do Apps Script e podem
+ * cortar o próprio dia corrente dependendo da configuração do projeto.
+ */
+function parseLimiteData(valor, fimDoDia) {
+  var str = String(valor || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    str += fimDoDia ? 'T23:59:59.999Z' : 'T00:00:00.000Z';
+  }
+  var d = new Date(str);
+  return isNaN(d.getTime()) ? null : d;
 }
 
 function statsVazio() {
