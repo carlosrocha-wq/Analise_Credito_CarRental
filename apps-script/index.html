@@ -49,9 +49,10 @@
     min-height: 100vh;
   }
   .wrap {
-    max-width: 1100px;
-    margin: 0 auto;
-    padding: 16px;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 20px clamp(16px, 3vw, 48px);
   }
   header {
     display: flex;
@@ -263,6 +264,39 @@
     padding: 14px;
     background: var(--bg);
   }
+  .approval-chart { margin-bottom: 16px; }
+  .approval-chart-title { font-size: 13px; font-weight: 600; margin-bottom: 10px; }
+  .approval-bar {
+    display: flex;
+    height: 24px;
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--border);
+  }
+  .approval-seg {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 600;
+    color: #fff;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .approval-seg.aprovado { background: var(--ok-text); }
+  .approval-seg.reprovado { background: var(--bad-text); }
+  .approval-seg + .approval-seg { margin-left: 2px; }
+  .approval-legend {
+    display: flex;
+    gap: 16px;
+    margin-top: 8px;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .approval-legend-item { display: flex; align-items: center; gap: 6px; }
+  .approval-legend-swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+  .approval-legend-swatch.aprovado { background: var(--ok-text); }
+  .approval-legend-swatch.reprovado { background: var(--bad-text); }
   .stat-tile-label { font-size: 12px; color: var(--text-muted); margin-bottom: 4px; }
   .stat-tile-value { font-size: 22px; font-weight: 700; }
   .stat-section-title { font-size: 14px; font-weight: 600; margin: 20px 0 10px; }
@@ -348,7 +382,7 @@
 <div id="app" class="wrap hidden">
   <header>
     <div>
-      <h1>Análise de Crédito — Locadoras</h1>
+      <h1 id="pageTitle">Projeto 99 — Locadoras</h1>
       <div class="subtitle">Nexovia, Seteloc e BR22</div>
     </div>
     <div class="user-bar">
@@ -469,6 +503,7 @@
     loading: document.getElementById("loading"),
     loadingError: document.getElementById("loadingError"),
     app: document.getElementById("app"),
+    pageTitle: document.getElementById("pageTitle"),
     userEmail: document.getElementById("userEmail"),
     userProfile: document.getElementById("userProfile"),
     tabAnalisesBtn: document.getElementById("tabAnalisesBtn"),
@@ -530,6 +565,7 @@
       state.items = data.items || [];
       els.loading.classList.add("hidden");
       els.app.classList.remove("hidden");
+      els.pageTitle.textContent = "Projeto 99 — " + (state.usuario.perfil === "locadora" ? state.usuario.locadora : "Locadoras");
       els.userEmail.textContent = state.usuario.email;
       els.userProfile.textContent = state.usuario.perfil + (state.usuario.locadora ? " · " + state.usuario.locadora : "");
       els.tabUsuariosBtn.classList.toggle("hidden", state.usuario.perfil !== "administrador");
@@ -840,6 +876,7 @@
     geralTitle.className = "stat-section-title";
     geralTitle.textContent = "Geral";
     els.gerencialContainer.appendChild(geralTitle);
+    els.gerencialContainer.appendChild(buildApprovalChart(data.geral));
     els.gerencialContainer.appendChild(buildStatsGrid(data.geral));
 
     Object.keys(data.porFornecedor || {}).forEach(function (fornecedor) {
@@ -847,8 +884,61 @@
       title.className = "stat-section-title";
       title.textContent = fornecedor;
       els.gerencialContainer.appendChild(title);
+      els.gerencialContainer.appendChild(buildApprovalChart(data.porFornecedor[fornecedor]));
       els.gerencialContainer.appendChild(buildStatsGrid(data.porFornecedor[fornecedor]));
     });
+  }
+
+  /** Barra 100% empilhada: Aprovado vs Reprovado, rotulada com percentual. */
+  function buildApprovalChart(stats) {
+    var wrap = document.createElement("div");
+    wrap.className = "approval-chart";
+
+    var decididos = stats.decididos || 0;
+    var reprovadosCount = decididos - (stats.aprovados || 0);
+
+    if (!decididos) {
+      wrap.innerHTML = '<div class="approval-chart-title">Aprovados vs reprovados</div><div class="empty-state" style="padding:16px;">Nenhuma decisão no período.</div>';
+      return wrap;
+    }
+
+    var pctAprovado = (stats.aprovados / decididos) * 100;
+    var pctReprovado = 100 - pctAprovado;
+
+    var title = document.createElement("div");
+    title.className = "approval-chart-title";
+    title.textContent = "Aprovados vs reprovados (" + decididos + " decididos)";
+    wrap.appendChild(title);
+
+    var bar = document.createElement("div");
+    bar.className = "approval-bar";
+
+    if (stats.aprovados > 0) {
+      var segA = document.createElement("div");
+      segA.className = "approval-seg aprovado";
+      segA.style.flexBasis = pctAprovado + "%";
+      segA.title = "Aprovados: " + stats.aprovados + " (" + pctAprovado.toFixed(0) + "%)";
+      if (pctAprovado >= 12) segA.textContent = pctAprovado.toFixed(0) + "%";
+      bar.appendChild(segA);
+    }
+    if (reprovadosCount > 0) {
+      var segR = document.createElement("div");
+      segR.className = "approval-seg reprovado";
+      segR.style.flexBasis = pctReprovado + "%";
+      segR.title = "Reprovados: " + reprovadosCount + " (" + pctReprovado.toFixed(0) + "%)";
+      if (pctReprovado >= 12) segR.textContent = pctReprovado.toFixed(0) + "%";
+      bar.appendChild(segR);
+    }
+    wrap.appendChild(bar);
+
+    var legend = document.createElement("div");
+    legend.className = "approval-legend";
+    legend.innerHTML =
+      '<span class="approval-legend-item"><span class="approval-legend-swatch aprovado"></span>Aprovados · ' + stats.aprovados + '</span>' +
+      '<span class="approval-legend-item"><span class="approval-legend-swatch reprovado"></span>Reprovados · ' + reprovadosCount + '</span>';
+    wrap.appendChild(legend);
+
+    return wrap;
   }
 
   function buildStatsGrid(stats) {
