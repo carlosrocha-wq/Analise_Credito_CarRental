@@ -32,7 +32,8 @@ var RETIRADA_COL = {
   LOCADORA: 5,
   DATA_RETIRADA: 6,
   CONFIRMADA_EM: 7,
-  CONFIRMADO_POR: 8
+  CONFIRMADO_POR: 8,
+  SYNC: 9
 };
 
 // Colunas da aba Base_credito (1-based)
@@ -92,6 +93,7 @@ function runSync() {
     syncPeopleToSheet(sheet, baseUrl, apiKey, persons);
     syncSheetToPeople(sheet, baseUrl, apiKey, driverIdToPerson);
     syncRetiradas(baseUrl, apiKey, persons);
+    syncRetiradasToPeople(baseUrl, apiKey, driverIdToPerson);
   } finally {
     lock.releaseLock();
   }
@@ -372,6 +374,47 @@ function syncRetiradas(baseUrl, apiKey, persons) {
         driverId, getFullName(person), getPrimaryPhone(person), attrs.cpf || '', fornecedor, dataRetirada
       ]]);
     }
+  }
+}
+
+/**
+ * Repassa para a Infobip a confirmação de retirada feita no HTML
+ * (Retirada_Confirmada_em_X), uma vez por linha, usando a coluna
+ * Retirada_sync para não reenviar o mesmo PATCH a cada ciclo.
+ */
+function syncRetiradasToPeople(baseUrl, apiKey, driverIdToPerson) {
+  var sheet = getRetiradasSheet();
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return;
+  var numRows = lastRow - 1;
+  var data = sheet.getRange(2, 1, numRows, RETIRADA_COL.SYNC).getValues();
+
+  for (var r = 0; r < data.length; r++) {
+    var row = data[r];
+    var driverId = String(row[RETIRADA_COL.DRIVER_ID - 1] || '').trim();
+    var locadora = String(row[RETIRADA_COL.LOCADORA - 1] || '').trim();
+    if (!driverId || !locadora) continue;
+
+    var confirmadaEm = String(row[RETIRADA_COL.CONFIRMADA_EM - 1] || '').trim();
+    var ultimoSincronizado = String(row[RETIRADA_COL.SYNC - 1] || '').trim();
+    if (!confirmadaEm || confirmadaEm === ultimoSincronizado) continue;
+
+    var person = driverIdToPerson[driverId];
+    if (!person) {
+      Logger.log('ERRO: driver_id=' + driverId + ' não encontrado na Infobip para sincronizar retirada.');
+      continue;
+    }
+
+    var attrUpdates = {};
+    attrUpdates['Retirada_Confirmada_em_' + locadora] = normalizeIsoDate(confirmadaEm);
+    var patch = patchPersonById(baseUrl, apiKey, person.id, attrUpdates);
+    if (patch.code < 200 || patch.code >= 300) {
+      Logger.log('ERRO ao gravar retirada para driver_id=' + driverId + ': HTTP ' + patch.code + ' ' + JSON.stringify(patch.body));
+      continue;
+    }
+
+    sheet.getRange(r + 2, RETIRADA_COL.SYNC).setValue(confirmadaEm);
+    Logger.log('driver_id=' + driverId + ' retirada (' + locadora + ') sincronizada para Infobip.');
   }
 }
 
