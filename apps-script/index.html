@@ -359,6 +359,7 @@
 
   <div class="tabs">
     <button class="tab-btn active" id="tabAnalisesBtn">Análises</button>
+    <button class="tab-btn" id="tabRetiradasBtn">Retiradas</button>
     <button class="tab-btn" id="tabGerencialBtn">Gerencial</button>
     <button class="tab-btn hidden" id="tabUsuariosBtn">Gestão de usuários</button>
   </div>
@@ -374,6 +375,21 @@
       </div>
     </div>
     <div id="listContainer">
+      <div class="spinner"></div>
+    </div>
+  </div>
+
+  <div id="panelRetiradas" class="card hidden">
+    <div class="toolbar">
+      <div>
+        <strong id="retiradasPendingCount">0</strong> aguardando confirmação ·
+        <span id="retiradasTotalCount">0</span> no total
+      </div>
+      <div class="actions">
+        <button class="btn-secondary" id="retiradasRefreshBtn">Atualizar</button>
+      </div>
+    </div>
+    <div id="retiradasListContainer">
       <div class="spinner"></div>
     </div>
   </div>
@@ -456,15 +472,21 @@
     userEmail: document.getElementById("userEmail"),
     userProfile: document.getElementById("userProfile"),
     tabAnalisesBtn: document.getElementById("tabAnalisesBtn"),
+    tabRetiradasBtn: document.getElementById("tabRetiradasBtn"),
     tabGerencialBtn: document.getElementById("tabGerencialBtn"),
     tabUsuariosBtn: document.getElementById("tabUsuariosBtn"),
     panelAnalises: document.getElementById("panelAnalises"),
+    panelRetiradas: document.getElementById("panelRetiradas"),
     panelGerencial: document.getElementById("panelGerencial"),
     panelUsuarios: document.getElementById("panelUsuarios"),
     listContainer: document.getElementById("listContainer"),
     pendingCount: document.getElementById("pendingCount"),
     totalCount: document.getElementById("totalCount"),
     refreshBtn: document.getElementById("refreshBtn"),
+    retiradasListContainer: document.getElementById("retiradasListContainer"),
+    retiradasPendingCount: document.getElementById("retiradasPendingCount"),
+    retiradasTotalCount: document.getElementById("retiradasTotalCount"),
+    retiradasRefreshBtn: document.getElementById("retiradasRefreshBtn"),
     toast: document.getElementById("toast"),
     gerencialContainer: document.getElementById("gerencialContainer"),
     gerencialDe: document.getElementById("gerencialDe"),
@@ -520,16 +542,20 @@
 
   // ---------- Abas ----------
   els.tabAnalisesBtn.addEventListener("click", function () { showTab("analises"); });
+  els.tabRetiradasBtn.addEventListener("click", function () { showTab("retiradas"); });
   els.tabGerencialBtn.addEventListener("click", function () { showTab("gerencial"); });
   els.tabUsuariosBtn.addEventListener("click", function () { showTab("usuarios"); });
 
   function showTab(tab) {
     els.tabAnalisesBtn.classList.toggle("active", tab === "analises");
+    els.tabRetiradasBtn.classList.toggle("active", tab === "retiradas");
     els.tabGerencialBtn.classList.toggle("active", tab === "gerencial");
     els.tabUsuariosBtn.classList.toggle("active", tab === "usuarios");
     els.panelAnalises.classList.toggle("hidden", tab !== "analises");
+    els.panelRetiradas.classList.toggle("hidden", tab !== "retiradas");
     els.panelGerencial.classList.toggle("hidden", tab !== "gerencial");
     els.panelUsuarios.classList.toggle("hidden", tab !== "usuarios");
+    if (tab === "retiradas") loadRetiradas();
     if (tab === "usuarios") loadUsuarios();
     if (tab === "gerencial") loadGerencial();
   }
@@ -660,6 +686,103 @@
         approveBtn.disabled = false;
         rejectBtn.disabled = false;
       });
+  }
+
+  // ---------- Retiradas ----------
+  els.retiradasRefreshBtn.addEventListener("click", loadRetiradas);
+
+  function loadRetiradas() {
+    els.retiradasListContainer.innerHTML = '<div class="spinner"></div>';
+    runServer("apiListarRetiradas")
+      .then(function (data) {
+        state.retiradas = data.items || [];
+        renderRetiradas();
+      })
+      .catch(function (err) {
+        els.retiradasListContainer.innerHTML = '<div class="empty-state">Erro ao carregar dados: ' + escapeHtml(err.message) + '</div>';
+        showToast(err.message, true);
+      });
+  }
+
+  function renderRetiradas() {
+    var pendentes = (state.retiradas || []).filter(function (i) { return !i.confirmadaEm; });
+    var confirmadas = (state.retiradas || []).filter(function (i) { return i.confirmadaEm; });
+    pendentes.sort(function (a, b) { return parseDateForSort(a.dataRetirada) - parseDateForSort(b.dataRetirada); });
+    confirmadas.sort(function (a, b) { return parseDateForSort(b.confirmadaEm) - parseDateForSort(a.confirmadaEm); });
+
+    els.retiradasPendingCount.textContent = pendentes.length;
+    els.retiradasTotalCount.textContent = (state.retiradas || []).length;
+
+    els.retiradasListContainer.innerHTML = "";
+    if (!(state.retiradas || []).length) {
+      els.retiradasListContainer.innerHTML = '<div class="empty-state">Nenhuma retirada encontrada para o seu perfil.</div>';
+      return;
+    }
+
+    var list = document.createElement("div");
+    list.className = "driver-list";
+    pendentes.concat(confirmadas).forEach(function (item) {
+      list.appendChild(buildRetiradaRow(item));
+    });
+    els.retiradasListContainer.appendChild(list);
+  }
+
+  function buildRetiradaRow(item) {
+    var pendente = !item.confirmadaEm;
+    var div = document.createElement("div");
+    div.className = "driver-row" + (pendente ? " priority" : "");
+
+    var info = document.createElement("div");
+    info.innerHTML =
+      '<div class="field-value"><strong>' + escapeHtml(item.nome) + "</strong></div>" +
+      '<div class="meta-row">' + escapeHtml(item.locadora) + " · retirada em " + escapeHtml(item.dataRetirada || "—") + "</div>";
+
+    var tel = document.createElement("div");
+    tel.innerHTML = '<div class="field-label">Telefone</div><div class="field-value">' + escapeHtml(item.telefone || "—") + "</div>";
+
+    var cpf = document.createElement("div");
+    cpf.innerHTML = '<div class="field-label">CPF</div><div class="field-value">' + escapeHtml(item.cpf || "—") + "</div>";
+
+    var status = document.createElement("div");
+    if (pendente) {
+      var pill = document.createElement("span");
+      pill.className = "status-pill pill-pending";
+      pill.textContent = "Aguardando confirmação";
+      status.appendChild(pill);
+    } else {
+      status.innerHTML = '<div class="field-label">Confirmada em</div><div class="field-value">' + escapeHtml(item.confirmadaEm) + '</div>' +
+        '<div class="meta-row">Por: ' + escapeHtml(item.confirmadoPor || "—") + '</div>';
+    }
+
+    var actions = document.createElement("div");
+    actions.className = "actions";
+    if (pendente) {
+      var confirmBtn = document.createElement("button");
+      confirmBtn.className = "btn-approve";
+      confirmBtn.textContent = "Confirmar retirada";
+      confirmBtn.addEventListener("click", function () {
+        confirmBtn.disabled = true;
+        runServer("apiConfirmarRetirada", { rowNumber: item.rowNumber })
+          .then(function (data) {
+            item.confirmadaEm = data.confirmadaEm;
+            item.confirmadoPor = data.confirmadoPor;
+            showToast("Retirada de " + item.nome + " confirmada.");
+            renderRetiradas();
+          })
+          .catch(function (err) {
+            showToast("Erro ao confirmar: " + err.message, true);
+            confirmBtn.disabled = false;
+          });
+      });
+      actions.appendChild(confirmBtn);
+    }
+
+    div.appendChild(info);
+    div.appendChild(tel);
+    div.appendChild(cpf);
+    div.appendChild(status);
+    div.appendChild(actions);
+    return div;
   }
 
   // ---------- Gerencial ----------

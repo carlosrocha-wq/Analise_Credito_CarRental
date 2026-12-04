@@ -17,10 +17,23 @@
  */
 
 var SHEET_NAME = 'Base_credito';
+var RETIRADAS_SHEET_NAME = 'Retiradas';
 var USERS_SHEET_NAME = 'Usuarios';
 var FORNECEDORES = ['Nexovia', 'Seteloc', 'BR22'];
 var TAG_PENDENTE = { Nexovia: 'Analise_credito_Nexovia', Seteloc: 'Analise_credito_Seteloc', BR22: 'Analise_credito_BR22' };
 var PERFIS = { ADMIN: 'administrador', LOCADORA: 'locadora', CONSULTOR: 'consultor99' };
+
+// Colunas da aba Retiradas (1-based)
+var RETIRADA_COL = {
+  DRIVER_ID: 1,
+  NOME: 2,
+  TELEFONE: 3,
+  CPF: 4,
+  LOCADORA: 5,
+  DATA_RETIRADA: 6,
+  CONFIRMADA_EM: 7,
+  CONFIRMADO_POR: 8
+};
 
 // Colunas da aba Base_credito (1-based)
 var COL = {
@@ -78,9 +91,16 @@ function runSync() {
     }
     syncPeopleToSheet(sheet, baseUrl, apiKey, persons);
     syncSheetToPeople(sheet, baseUrl, apiKey, driverIdToPerson);
+    syncRetiradas(baseUrl, apiKey, persons);
   } finally {
     lock.releaseLock();
   }
+}
+
+function getRetiradasSheet() {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(RETIRADAS_SHEET_NAME);
+  if (!sheet) throw new Error('Aba "' + RETIRADAS_SHEET_NAME + '" não encontrada.');
+  return sheet;
 }
 
 function getSheet() {
@@ -293,6 +313,68 @@ function syncSheetToPeople(sheet, baseUrl, apiKey, driverIdToPerson) {
   }
 }
 
+// ---------- Infobip -> Retiradas ----------
+
+/**
+ * Popula a aba Retiradas com motoristas que têm Credito_X=Aprovado e
+ * data_retirada_X preenchido na Infobip. Reaproveita o mesmo subconjunto
+ * de "persons" já buscado por fetchPendingPersons (mesmas tags), já que
+ * motoristas aprovados sempre passaram por esse fluxo de análise.
+ */
+function syncRetiradas(baseUrl, apiKey, persons) {
+  var sheet = getRetiradasSheet();
+  var lastRow = Math.max(sheet.getLastRow(), 1);
+  var numRows = Math.max(lastRow - 1, 0);
+  var existentes = numRows > 0 ? sheet.getRange(2, RETIRADA_COL.DRIVER_ID, numRows, RETIRADA_COL.LOCADORA).getValues() : [];
+  var driverLocadoraToRow = {};
+  var firstEmptyRow = lastRow + 1;
+  for (var r = 0; r < existentes.length; r++) {
+    var row = existentes[r];
+    var driverIdVal = String(row[RETIRADA_COL.DRIVER_ID - 1] || '').trim();
+    var locadoraVal = String(row[RETIRADA_COL.LOCADORA - 1] || '').trim();
+    var isRowEmpty = row.every(function (c) { return String(c || '').trim() === ''; });
+    if (driverIdVal && locadoraVal) {
+      driverLocadoraToRow[driverIdVal + '|' + locadoraVal] = r + 2;
+    } else if (isRowEmpty && firstEmptyRow > lastRow) {
+      firstEmptyRow = r + 2;
+    }
+  }
+
+  for (var i = 0; i < persons.length; i++) {
+    var person = persons[i];
+    var attrs = person.customAttributes || {};
+    var driverId = String(attrs.driver_id || '').trim();
+    if (!driverId) continue;
+
+    for (var f = 0; f < FORNECEDORES.length; f++) {
+      var fornecedor = FORNECEDORES[f];
+      var credito = attrs['Credito_' + fornecedor];
+      var dataRetirada = attrs['data_retirada_' + fornecedor];
+      if (credito !== 'Aprovado' || !dataRetirada) continue;
+
+      var key = driverId + '|' + fornecedor;
+      var targetRow = driverLocadoraToRow[key];
+      if (!targetRow) {
+        targetRow = firstEmptyRow;
+        driverLocadoraToRow[key] = targetRow;
+        firstEmptyRow++;
+      } else {
+        var nomeAtual = String(sheet.getRange(targetRow, RETIRADA_COL.NOME).getValue() || '').trim();
+        var nomeNovo = getFullName(person);
+        if (nomeAtual && nomeNovo && nomeAtual !== nomeNovo) {
+          Logger.log('ERRO: linha ' + targetRow + ' de Retiradas tem Nome "' + nomeAtual + '" mas driver_id=' + driverId +
+            ' corresponde a "' + nomeNovo + '". Pulando.');
+          continue;
+        }
+      }
+
+      sheet.getRange(targetRow, RETIRADA_COL.DRIVER_ID, 1, 6).setValues([[
+        driverId, getFullName(person), getPrimaryPhone(person), attrs.cpf || '', fornecedor, dataRetirada
+      ]]);
+    }
+  }
+}
+
 // ---------- Setup helpers ----------
 
 /** Rode manualmente uma vez para criar o trigger de 5 em 5 minutos. */
@@ -348,6 +430,16 @@ function apiDiagnosticoSessao() {
 function apiListarAnalises() {
   var usuario = getUsuarioAtual_();
   return { usuario: publicUsuario(usuario), items: listarAnalises(usuario) };
+}
+
+function apiListarRetiradas() {
+  var usuario = getUsuarioAtual_();
+  return { usuario: publicUsuario(usuario), items: listarRetiradas(usuario) };
+}
+
+function apiConfirmarRetirada(req) {
+  var usuario = getUsuarioAtual_();
+  return confirmarRetirada(req, usuario);
 }
 
 function apiDefinirCredito(req) {
@@ -465,6 +557,62 @@ function fornecedoresVisiveisPara(usuario) {
   if (usuario.perfil === PERFIS.ADMIN || usuario.perfil === PERFIS.CONSULTOR) return FORNECEDORES;
   if (usuario.perfil === PERFIS.LOCADORA) return FORNECEDORES.indexOf(usuario.locadora) !== -1 ? [usuario.locadora] : [];
   return [];
+}
+
+/** Devolve as linhas da aba Retiradas visíveis para o perfil do usuário. */
+function listarRetiradas(usuario) {
+  var sheet = getRetiradasSheet();
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return [];
+  var data = sheet.getRange(2, 1, lastRow - 1, RETIRADA_COL.CONFIRMADO_POR).getValues();
+
+  var fornecedoresVisiveis = fornecedoresVisiveisPara(usuario);
+  var items = [];
+  for (var r = 0; r < data.length; r++) {
+    var row = data[r];
+    var driverId = String(row[RETIRADA_COL.DRIVER_ID - 1] || '').trim();
+    var locadora = String(row[RETIRADA_COL.LOCADORA - 1] || '').trim();
+    if (!driverId || !locadora) continue;
+    if (fornecedoresVisiveis.indexOf(locadora) === -1) continue;
+
+    items.push({
+      rowNumber: r + 2,
+      driverId: driverId,
+      nome: row[RETIRADA_COL.NOME - 1] || '',
+      telefone: row[RETIRADA_COL.TELEFONE - 1] || '',
+      cpf: row[RETIRADA_COL.CPF - 1] || '',
+      locadora: locadora,
+      dataRetirada: row[RETIRADA_COL.DATA_RETIRADA - 1] || '',
+      confirmadaEm: row[RETIRADA_COL.CONFIRMADA_EM - 1] || '',
+      confirmadoPor: row[RETIRADA_COL.CONFIRMADO_POR - 1] || ''
+    });
+  }
+  return items;
+}
+
+/** Confirma a retirada de uma linha, só se o usuário puder decidir sobre aquela locadora. */
+function confirmarRetirada(req, usuario) {
+  var sheet = getRetiradasSheet();
+  var rowNumber = parseInt(req.rowNumber, 10);
+  if (!rowNumber || rowNumber < 2 || rowNumber > sheet.getLastRow()) {
+    return { error: 'Linha inválida.' };
+  }
+
+  var locadora = String(sheet.getRange(rowNumber, RETIRADA_COL.LOCADORA).getValue() || '').trim();
+  var visiveis = fornecedoresVisiveisPara(usuario);
+  if (visiveis.indexOf(locadora) === -1) {
+    return { error: 'Você não tem permissão para confirmar retiradas de ' + locadora + '.' };
+  }
+
+  var jaConfirmada = sheet.getRange(rowNumber, RETIRADA_COL.CONFIRMADA_EM).getValue();
+  if (jaConfirmada) {
+    return { error: 'Esta retirada já foi confirmada.' };
+  }
+
+  var confirmadaEmIso = normalizeIsoDate(new Date());
+  sheet.getRange(rowNumber, RETIRADA_COL.CONFIRMADA_EM, 1, 2).setValues([[confirmadaEmIso, usuario.email]]);
+
+  return { ok: true, confirmadaEm: confirmadaEmIso, confirmadoPor: usuario.email };
 }
 
 /** Aplica Aprovado/Reprovado numa linha, só se o usuário puder decidir sobre aquele fornecedor. */
