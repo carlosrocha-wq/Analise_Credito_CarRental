@@ -21,6 +21,7 @@ var RETIRADAS_SHEET_NAME = 'Retiradas';
 var USERS_SHEET_NAME = 'Usuarios';
 var FORNECEDORES = ['Nexovia', 'Seteloc', 'BR22'];
 var TAG_PENDENTE = { Nexovia: 'Analise_credito_Nexovia', Seteloc: 'Analise_credito_Seteloc', BR22: 'Analise_credito_BR22' };
+var TAG_APROVADO = { Nexovia: 'credito_aprovado_nexovia', Seteloc: 'credito_aprovado_seteloc', BR22: 'credito_aprovado_br22' };
 var PERFIS = { ADMIN: 'administrador', LOCADORA: 'locadora', CONSULTOR: 'consultor99' };
 
 // Colunas da aba Retiradas (1-based)
@@ -92,8 +93,16 @@ function runSync() {
     }
     syncPeopleToSheet(sheet, baseUrl, apiKey, persons);
     syncSheetToPeople(sheet, baseUrl, apiKey, driverIdToPerson);
-    syncRetiradas(baseUrl, apiKey, persons);
-    syncRetiradasToPeople(baseUrl, apiKey, driverIdToPerson);
+
+    var aprovadosComRetirada = fetchAprovadosComRetirada(baseUrl, apiKey);
+    var driverIdToPersonRetirada = {};
+    for (var j = 0; j < aprovadosComRetirada.length; j++) {
+      var attrsR = aprovadosComRetirada[j].customAttributes || {};
+      var idR = String(attrsR.driver_id || '').trim();
+      if (idR) driverIdToPersonRetirada[idR] = aprovadosComRetirada[j];
+    }
+    syncRetiradas(baseUrl, apiKey, aprovadosComRetirada);
+    syncRetiradasToPeople(baseUrl, apiKey, driverIdToPersonRetirada);
   } finally {
     lock.releaseLock();
   }
@@ -150,6 +159,37 @@ function fetchPendingPersons(baseUrl, apiKey) {
     var res = infobipRequest(baseUrl, apiKey, 'GET', '/people/2/persons' + query);
     if (res.code !== 200) {
       Logger.log('ERRO leitura People filtrada (page ' + page + '): HTTP ' + res.code + ' ' + JSON.stringify(res.body));
+      break;
+    }
+    var persons = res.body.persons || [];
+    all = all.concat(persons);
+    if (persons.length < 1000) break;
+    page++;
+  }
+  return all;
+}
+
+/**
+ * Busca contatos com credito aprovado, filtrando por tag na própria Infobip.
+ * Motoristas aprovados nem sempre mantêm a tag Analise_credito_X (outro
+ * processo parece trocá-la por credito_aprovado_X após a decisão), então
+ * essa busca usa um filtro de tag separado da análise pendente.
+ */
+function fetchAprovadosComRetirada(baseUrl, apiKey) {
+  var filter = {
+    '#or': [
+      { '#contains': { tags: TAG_APROVADO.Nexovia } },
+      { '#contains': { tags: TAG_APROVADO.Seteloc } },
+      { '#contains': { tags: TAG_APROVADO.BR22 } }
+    ]
+  };
+  var all = [];
+  var page = 1;
+  while (true) {
+    var query = '?limit=1000&page=' + page + '&filter=' + encodeURIComponent(JSON.stringify(filter));
+    var res = infobipRequest(baseUrl, apiKey, 'GET', '/people/2/persons' + query);
+    if (res.code !== 200) {
+      Logger.log('ERRO leitura People aprovados (page ' + page + '): HTTP ' + res.code + ' ' + JSON.stringify(res.body));
       break;
     }
     var persons = res.body.persons || [];
