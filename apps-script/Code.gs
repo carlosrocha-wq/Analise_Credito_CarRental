@@ -411,10 +411,17 @@ function syncRetiradas(baseUrl, apiKey, persons) {
       }
 
       sheet.getRange(targetRow, RETIRADA_COL.DRIVER_ID, 1, 6).setValues([[
-        driverId, getFullName(person), getPrimaryPhone(person), attrs.cpf || '', fornecedor, dataRetirada
+        driverId, getFullName(person), getPrimaryPhone(person), attrs.cpf || '', fornecedor, formatarDataHoraBr(dataRetirada)
       ]]);
     }
   }
+}
+
+/** Converte um timestamp ISO (ex: "2026-12-09T13:00:00Z") para "dd/mm/aaaa às HH:mm" no fuso de Brasília. */
+function formatarDataHoraBr(valorIso) {
+  var d = new Date(valorIso);
+  if (isNaN(d.getTime())) return String(valorIso || '');
+  return Utilities.formatDate(d, 'America/Sao_Paulo', "dd/MM/yyyy 'às' HH:mm");
 }
 
 /**

@@ -628,7 +628,7 @@
     if (!str) return Infinity;
     var t = Date.parse(str);
     if (!isNaN(t)) return t;
-    var m = String(str).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+    var m = String(str).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T]|\sàs\s)?(\d{1,2}):(\d{2})(?::(\d{2}))?/);
     if (m) {
       return new Date(m[3], m[2] - 1, m[1], m[4] || 0, m[5] || 0, m[6] || 0).getTime();
     }
@@ -795,7 +795,7 @@
     var info = document.createElement("div");
     info.innerHTML =
       '<div class="field-value"><strong>' + escapeHtml(item.nome) + "</strong></div>" +
-      '<div class="meta-row">' + escapeHtml(item.locadora) + " · retirada em " + escapeHtml(formatDateTime(item.dataRetirada) || "—") + "</div>";
+      '<div class="meta-row">' + escapeHtml(item.locadora) + " · retirada em " + escapeHtml(item.dataRetirada || "—") + "</div>";
 
     var tel = document.createElement("div");
     tel.innerHTML = '<div class="field-label">Telefone</div><div class="field-value">' + escapeHtml(item.telefone || "—") + "</div>";
