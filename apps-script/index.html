@@ -197,6 +197,10 @@
     border-radius: 12px;
     padding: 14px;
     min-height: 120px;
+    max-height: calc(100vh - 280px);
+    min-height: 300px;
+    display: flex;
+    flex-direction: column;
   }
   .kanban-col-title {
     font-size: 13px;
@@ -205,21 +209,27 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    flex: 0 0 auto;
+  }
+  .kanban-col-body {
+    overflow-y: auto;
+    flex: 1 1 auto;
+    padding-right: 4px;
   }
   .kanban-card {
     background: var(--bg);
     border: 1px solid var(--border);
     border-radius: 10px;
-    padding: 12px;
-    margin-bottom: 10px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
   }
   .kanban-card.priority {
     border-color: var(--warn-border);
   }
-  .kanban-card-name { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
-  .kanban-card-meta { font-size: 12px; color: var(--text-muted); margin-bottom: 2px; }
-  .kanban-card-actions { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
-  .kanban-card-actions button { padding: 6px 10px; font-size: 13px; min-height: 30px; }
+  .kanban-card-name { font-size: 14px; font-weight: 600; margin-bottom: 2px; }
+  .kanban-card-meta { font-size: 12px; color: var(--text-muted); margin-bottom: 1px; }
+  .kanban-card-actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .kanban-card-actions button { padding: 5px 10px; font-size: 13px; min-height: 28px; }
   .user-row {
     border: 1px solid var(--border);
     border-radius: 10px;
@@ -625,6 +635,17 @@
     return Infinity;
   }
 
+  /** Formata uma data/hora para "dd/mm/aaaa às HH:mm" no fuso local do navegador. */
+  function formatDateTime(str) {
+    if (!str) return "";
+    var t = parseDateForSort(str);
+    if (!isFinite(t)) return String(str);
+    var d = new Date(t);
+    var pad = function (n) { return String(n).padStart(2, "0"); };
+    return pad(d.getDate()) + "/" + pad(d.getMonth() + 1) + "/" + d.getFullYear() +
+      " às " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+  }
+
   function renderList() {
     var pending = state.items.filter(isPending);
     var aprovados = state.items.filter(function (i) { return !isPending(i) && String(i.credito).trim() === STATUS_APPROVED; });
@@ -655,16 +676,19 @@
     var col = document.createElement("div");
     col.className = "kanban-col";
     col.innerHTML = '<div class="kanban-col-title"><span>' + escapeHtml(titulo) + '</span><span>' + items.length + '</span></div>';
+    var body = document.createElement("div");
+    body.className = "kanban-col-body";
     if (!items.length) {
       var empty = document.createElement("div");
       empty.className = "empty-state";
       empty.textContent = "Nenhum item.";
-      col.appendChild(empty);
+      body.appendChild(empty);
     } else {
       items.forEach(function (item) {
-        col.appendChild(buildKanbanCard(item, podeDecidir));
+        body.appendChild(buildKanbanCard(item, podeDecidir));
       });
     }
+    col.appendChild(body);
     return col;
   }
 
@@ -673,14 +697,14 @@
     card.className = "kanban-card" + (podeDecidir ? " priority" : "");
 
     var html = '<div class="kanban-card-name">' + escapeHtml(item.nome) + '</div>' +
-      '<div class="kanban-card-meta">' + escapeHtml(item.fornecedor) + ' · enviado em ' + escapeHtml(item.dataEnvio || "—") + '</div>' +
+      '<div class="kanban-card-meta">' + escapeHtml(item.fornecedor) + ' · enviado em ' + escapeHtml(formatDateTime(item.dataEnvio) || "—") + '</div>' +
       '<div class="kanban-card-meta">Telefone: ' + escapeHtml(item.telefone || "—") + '</div>' +
       '<div class="kanban-card-meta">CPF: ' + escapeHtml(item.cpf || "—") + '</div>';
     if (!podeDecidir && item.aprovador) {
       html += '<div class="kanban-card-meta">Analisado por: ' + escapeHtml(item.aprovador) + '</div>';
     }
     if (!podeDecidir && item.dataAnalise) {
-      html += '<div class="kanban-card-meta">Em: ' + escapeHtml(item.dataAnalise) + '</div>';
+      html += '<div class="kanban-card-meta">Em: ' + escapeHtml(formatDateTime(item.dataAnalise)) + '</div>';
     }
     card.innerHTML = html;
 
@@ -771,7 +795,7 @@
     var info = document.createElement("div");
     info.innerHTML =
       '<div class="field-value"><strong>' + escapeHtml(item.nome) + "</strong></div>" +
-      '<div class="meta-row">' + escapeHtml(item.locadora) + " · retirada em " + escapeHtml(item.dataRetirada || "—") + "</div>";
+      '<div class="meta-row">' + escapeHtml(item.locadora) + " · retirada em " + escapeHtml(formatDateTime(item.dataRetirada) || "—") + "</div>";
 
     var tel = document.createElement("div");
     tel.innerHTML = '<div class="field-label">Telefone</div><div class="field-value">' + escapeHtml(item.telefone || "—") + "</div>";
@@ -786,7 +810,7 @@
       pill.textContent = "Aguardando confirmação";
       status.appendChild(pill);
     } else {
-      status.innerHTML = '<div class="field-label">Confirmada em</div><div class="field-value">' + escapeHtml(item.confirmadaEm) + '</div>' +
+      status.innerHTML = '<div class="field-label">Confirmada em</div><div class="field-value">' + escapeHtml(formatDateTime(item.confirmadaEm)) + '</div>' +
         '<div class="meta-row">Por: ' + escapeHtml(item.confirmadoPor || "—") + '</div>';
     }
 
